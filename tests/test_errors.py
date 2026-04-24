@@ -50,3 +50,35 @@ class TestConvertMaasError:
         assert exc.status_code == 502
         error_body = json.loads(exc.detail) if isinstance(exc.detail, str) else exc.detail
         assert error_body["error"]["type"] == "api_error"
+
+    def test_convert_nested_json_error(self):
+        mock_response = Response(
+            status_code=400,
+            json={"error": {"message": "Invalid parameter", "code": "invalid_param"}},
+        )
+        exc = convert_maas_error(mock_response)
+        assert exc.status_code == 400
+        error_body = json.loads(exc.detail)
+        assert error_body["error"]["message"] == "Invalid parameter"
+        assert error_body["error"]["code"] == "invalid_param"
+        assert error_body["error"]["type"] == "invalid_request_error"
+
+    def test_convert_400_error(self):
+        mock_response = Response(
+            status_code=400,
+            json={"message": "Bad request"},
+        )
+        exc = convert_maas_error(mock_response)
+        assert exc.status_code == 400
+        error_body = json.loads(exc.detail)
+        assert error_body["error"]["type"] == "invalid_request_error"
+
+    def test_convert_404_error(self):
+        mock_response = Response(
+            status_code=404,
+            text="Not found",
+        )
+        exc = convert_maas_error(mock_response)
+        assert exc.status_code == 404
+        error_body = json.loads(exc.detail)
+        assert error_body["error"]["type"] == "not_found_error"
