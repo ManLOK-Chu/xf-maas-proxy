@@ -1,0 +1,77 @@
+version: '3'
+
+tasks:
+  # ---------- Development ----------
+
+  install:
+    desc: Install dependencies
+    cmds:
+      - uv pip install -r requirements.txt
+    sources:
+      - requirements.txt
+
+  dev:
+    desc: Run development server with auto-reload
+    cmds:
+      - uv run python run.py --reload
+
+  serve:
+    desc: Run production server
+    cmds:
+      - uv run python run.py
+
+  # ---------- Testing ----------
+
+  test:
+    desc: Run all tests
+    cmds:
+      - uv run pytest -v
+
+  test:cov:
+    desc: Run tests with coverage report
+    cmds:
+      - uv run pytest -v --cov=app --cov-report=term-missing
+
+  # ---------- Code Quality ----------
+
+  fmt:
+    desc: Format code with ruff
+    cmds:
+      - uv run ruff format app/ tests/
+
+  lint:
+    desc: Lint code with ruff
+    cmds:
+      - uv run ruff check app/ tests/
+
+  lint:fix:
+    desc: Fix auto-fixable lint issues
+    cmds:
+      - uv run ruff check app/ tests/ --fix
+
+  check:
+    desc: Run all code quality checks (format + lint)
+    cmds:
+      - task: fmt
+      - task: lint
+
+  # ---------- Docker ----------
+
+  docker:build:
+    desc: Build Docker image
+    cmds:
+      - docker build -t xf-maas-proxy:latest .
+
+  docker:run:
+    desc: Run Docker container
+    cmds:
+      - docker run --rm -p 8000:8000 --env-file .env xf-maas-proxy:latest
+
+  # ---------- Utility ----------
+
+  env:
+    desc: Copy env example if .env doesn't exist
+    cmds:
+      - test -f .env || cp .env.example .env
+    status:
+      - test -f .env
