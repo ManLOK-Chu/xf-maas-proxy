@@ -1,0 +1,14 @@
+maas:
+  api_base: "https://maas-api.cn-huabei-1.xf-yun.com/v2"
+  default_model: "xopglm5"
+  lora_id: "0"
+
+models:
+  gpt-4o: "xopglm5"
+  gpt-4o-mini: "xopglm5"
+  gpt-3.5-turbo: "xopglm5"
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  log_level: "info"
