@@ -4,11 +4,10 @@ maas:
   lora_id: "0"
 
 models:
-  gpt-4o: "xopglm5"
-  gpt-4o-mini: "xopglm5"
-  gpt-3.5-turbo: "xopglm5"
+  glm-5: "xopglm5"
+  glm-51: "xopglm51"
 
 server:
-  host: "0.0.0.0"
+  host: "127.0.0.1"
   port: 8000
-  log_level: "info"
+  log_level: "debug"
