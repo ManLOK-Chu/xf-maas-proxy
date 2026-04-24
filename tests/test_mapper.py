@@ -56,16 +56,15 @@ class TestAdaptRequest:
             result = adapt_request(req)
             assert result["stop"] == ["。", "！"]
 
-    def test_stream_options_filtered(self):
+    def test_stream_options_preserved(self):
         with patch("app.mapper.MODEL_MAP", {"gpt-4o": "xopglm5"}):
             req = ChatCompletionRequest(
                 model="gpt-4o",
                 messages=[ChatMessage(role="user", content="Hello")],
+                stream_options={"include_usage": True},
             )
-            # Manually inject stream_options as extra field
-            req.stream_options = {"include_usage": True}
             result = adapt_request(req)
-            assert "stream_options" not in result
+            assert result["stream_options"] == {"include_usage": True}
 
 
 class TestAdaptResponse:

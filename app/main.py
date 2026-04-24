@@ -1,3 +1,4 @@
+import logging
 from typing import Any, Dict
 
 from fastapi import FastAPI, Header, Request
@@ -7,6 +8,8 @@ from app.config import settings
 from app.mapper import adapt_request
 from app.models import ChatCompletionRequest
 from app.proxy import proxy_chat_completion
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="xf-maas-proxy",
@@ -52,6 +55,7 @@ async def chat_completions(
     """
     # Adapt request for MaaS
     adapted_body = adapt_request(body)
+    logger.debug("stream=%s stream_options=%s", body.stream, body.stream_options)
 
     # Prepare headers
     headers = {}

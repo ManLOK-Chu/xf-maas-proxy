@@ -42,4 +42,4 @@ server:
         # Should load from default "config.yaml" in current directory
         settings = load_config("config.yaml")
         assert settings.maas.api_base == "https://maas-api.cn-huabei-1.xf-yun.com/v2"
-        assert "gpt-4o" in settings.models
+        assert "glm-5" in settings.models

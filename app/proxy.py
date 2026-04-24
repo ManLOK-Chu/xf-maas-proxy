@@ -60,6 +60,7 @@ async def proxy_chat_completion(
             headers={
                 "Cache-Control": "no-cache",
                 "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
             },
         )
 
@@ -93,6 +94,8 @@ async def _stream_response(response: httpx.Response, client: httpx.AsyncClient):
 
     The client is closed when the generator completes or errors.
     """
+    done_sent = False
+    role_sent = False
     try:
         async for line in response.aiter_lines():
             if not line.strip():
@@ -103,16 +106,42 @@ async def _stream_response(response: httpx.Response, client: httpx.AsyncClient):
                 line = line[6:]
 
             if line == "[DONE]":
+                done_sent = True
                 yield adapt_stream_chunk(None)
                 continue
 
             try:
                 chunk = json.loads(line)
+                # Normalize MaaS chunk to standard OpenAI SSE format:
+                # 1. Backfill content from reasoning_content if empty
+                # 2. Strip non-standard fields (reasoning_content, plugins_content)
+                # 3. Remove empty usage objects from intermediate chunks
+                # 4. Only emit role on the first delta chunk
+                for choice in chunk.get("choices", []):
+                    delta = choice.get("delta", {})
+                    content = delta.get("content", "")
+                    reasoning = delta.get("reasoning_content", "")
+                    if not content and reasoning:
+                        delta["content"] = reasoning
+                    # Remove non-standard fields
+                    delta.pop("reasoning_content", None)
+                    delta.pop("plugins_content", None)
+                    # OpenAI only sends role on the first chunk
+                    if role_sent and "role" in delta:
+                        del delta["role"]
+                    elif "role" in delta:
+                        role_sent = True
+
+                usage = chunk.get("usage")
+                if usage and not any(usage.values()):
+                    del chunk["usage"]
+
                 yield adapt_stream_chunk(chunk)
             except json.JSONDecodeError:
                 continue
 
-        # Yield [DONE] terminator if not already sent
-        yield adapt_stream_chunk(None)
+        # Yield [DONE] terminator only if MaaS didn't send one
+        if not done_sent:
+            yield adapt_stream_chunk(None)
     finally:
         await client.aclose()

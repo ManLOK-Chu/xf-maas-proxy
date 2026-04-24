@@ -22,16 +22,12 @@ def adapt_request(body: ChatCompletionRequest) -> Dict[str, Any]:
 
     1. Map model name
     2. Flatten extra_body fields (response_format, stop, etc.)
-    3. Filter out unsupported fields (stream_options)
+    3. Pass through stream_options (MaaS supports include_usage)
     """
     data = body.model_dump(exclude_unset=False, by_alias=False)
 
     # Map model name
     data["model"] = map_model_name(data["model"])
-
-    # Remove stream_options as MaaS handles usage differently
-    if "stream_options" in data:
-        del data["stream_options"]
 
     # Messages are already in OpenAI format which MaaS supports
     return data
