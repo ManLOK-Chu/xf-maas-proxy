@@ -1,4 +1,5 @@
 import json
+import logging
 from typing import Any, Dict
 
 import httpx
@@ -8,6 +9,8 @@ from starlette.responses import StreamingResponse
 from app.config import settings
 from app.errors import convert_maas_error
 from app.mapper import adapt_response, adapt_stream_chunk
+
+logger = logging.getLogger(__name__)
 
 
 async def proxy_chat_completion(
@@ -112,6 +115,8 @@ async def _stream_response(response: httpx.Response, client: httpx.AsyncClient):
 
             try:
                 chunk = json.loads(line)
+                logger.debug("maas chunk in : %s", json.dumps(chunk, ensure_ascii=False))
+
                 # Normalize MaaS chunk to standard OpenAI SSE format:
                 # 1. Backfill content from reasoning_content if empty
                 # 2. Strip non-standard fields (reasoning_content, plugins_content)
@@ -136,7 +141,9 @@ async def _stream_response(response: httpx.Response, client: httpx.AsyncClient):
                 if usage and not any(usage.values()):
                     del chunk["usage"]
 
-                yield adapt_stream_chunk(chunk)
+                sse_line = adapt_stream_chunk(chunk)
+                logger.debug("sse chunk out: %s", sse_line.strip())
+                yield sse_line
             except json.JSONDecodeError:
                 continue
 

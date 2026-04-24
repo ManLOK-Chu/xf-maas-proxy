@@ -1,4 +1,5 @@
 import argparse
+import logging
 
 import uvicorn
 
@@ -9,6 +10,11 @@ def main():
     parser = argparse.ArgumentParser(description="Run xf-maas-proxy server")
     parser.add_argument("--reload", action="store_true", default=False, help="Enable auto-reload")
     args = parser.parse_args()
+
+    # Sync application loggers with config.yaml log_level
+    level = logging.getLevelName(settings.server.log_level.upper())
+    if isinstance(level, int):
+        logging.basicConfig(level=level)
 
     uvicorn.run(
         "app.main:app",
