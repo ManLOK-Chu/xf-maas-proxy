@@ -98,13 +98,21 @@ async def _stream_response(response: httpx.Response, client: httpx.AsyncClient):
             if not line.strip():
                 continue
 
+            # MaaS returns SSE lines with a "data: " prefix; strip it before parsing
+            if line.startswith("data: "):
+                line = line[6:]
+
+            if line == "[DONE]":
+                yield adapt_stream_chunk(None)
+                continue
+
             try:
                 chunk = json.loads(line)
                 yield adapt_stream_chunk(chunk)
             except json.JSONDecodeError:
                 continue
 
-        # Yield [DONE] terminator
+        # Yield [DONE] terminator if not already sent
         yield adapt_stream_chunk(None)
     finally:
         await client.aclose()
