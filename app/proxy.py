@@ -1,0 +1,110 @@
+import json
+from typing import Any, Dict
+
+import httpx
+from fastapi import HTTPException, Request
+from starlette.responses import StreamingResponse
+
+from app.config import settings
+from app.errors import convert_maas_error
+from app.mapper import adapt_response, adapt_stream_chunk
+
+
+async def proxy_chat_completion(
+    request: Request,
+    body: Dict[str, Any],
+    headers: Dict[str, str],
+) -> Dict[str, Any] | StreamingResponse:
+    """Forward a chat completion request to the MaaS backend."""
+    is_stream = body.get("stream", False)
+
+    # Prepare headers for MaaS
+    forward_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json" if not is_stream else "text/event-stream",
+    }
+    if "authorization" in headers:
+        forward_headers["Authorization"] = headers["authorization"]
+
+    # Add lora_id from config as extra header if needed
+    if settings.maas.lora_id and settings.maas.lora_id != "0":
+        forward_headers["lora_id"] = settings.maas.lora_id
+
+    if is_stream:
+        # For streaming, client lifecycle is tied to the generator
+        client = httpx.AsyncClient(timeout=300.0)
+        try:
+            response = await client.post(
+                url=f"{settings.maas.api_base}/chat/completions",
+                json=body,
+                headers=forward_headers,
+            )
+        except httpx.TimeoutException:
+            await client.aclose()
+            raise HTTPException(status_code=504, detail=json.dumps({
+                "error": {"message": "Gateway timeout", "type": "timeout", "code": "504"}
+            }))
+        except httpx.ConnectError:
+            await client.aclose()
+            raise HTTPException(status_code=502, detail=json.dumps({
+                "error": {"message": "Bad gateway", "type": "connection_error", "code": "502"}
+            }))
+
+        if response.status_code >= 400:
+            await client.aclose()
+            raise convert_maas_error(response)
+
+        return StreamingResponse(
+            _stream_response(response, client),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+            },
+        )
+
+    # Non-streaming: use context manager (client closes automatically)
+    async with httpx.AsyncClient(timeout=300.0) as client:
+        try:
+            response = await client.post(
+                url=f"{settings.maas.api_base}/chat/completions",
+                json=body,
+                headers=forward_headers,
+            )
+        except httpx.TimeoutException:
+            raise HTTPException(status_code=504, detail=json.dumps({
+                "error": {"message": "Gateway timeout", "type": "timeout", "code": "504"}
+            }))
+        except httpx.ConnectError:
+            raise HTTPException(status_code=502, detail=json.dumps({
+                "error": {"message": "Bad gateway", "type": "connection_error", "code": "502"}
+            }))
+
+    if response.status_code >= 400:
+        raise convert_maas_error(response)
+
+    # Non-streaming: parse and adapt response
+    response_data = response.json()
+    return adapt_response(response_data).model_dump()
+
+
+async def _stream_response(response: httpx.Response, client: httpx.AsyncClient):
+    """Async generator that yields SSE-formatted chunks from MaaS stream.
+
+    The client is closed when the generator completes or errors.
+    """
+    try:
+        async for line in response.aiter_lines():
+            if not line.strip():
+                continue
+
+            try:
+                chunk = json.loads(line)
+                yield adapt_stream_chunk(chunk)
+            except json.JSONDecodeError:
+                continue
+
+        # Yield [DONE] terminator
+        yield adapt_stream_chunk(None)
+    finally:
+        await client.aclose()
