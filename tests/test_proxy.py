@@ -3,7 +3,7 @@ import pytest
 from fastapi import Request
 from httpx import Response as HttpxResponse
 
-from app.proxy import proxy_chat_completion
+from app.proxy import proxy_chat_completion, _stream_response
 from unittest.mock import AsyncMock, patch, MagicMock
 
 
@@ -164,3 +164,92 @@ class TestProxyChatCompletion:
             assert exc_info.value.status_code == 502
             detail = json.loads(exc_info.value.detail)
             assert detail["error"]["type"] == "connection_error"
+
+
+class TestStreamResponse:
+    @pytest.mark.asyncio
+    async def test_reasoning_content_backfill(self):
+        async def mock_aiter_lines():
+            yield 'data: {"choices":[{"delta":{"content":"","reasoning_content":"thinking"}}]}'
+
+        mock_response = MagicMock()
+        mock_response.aiter_lines = mock_aiter_lines
+
+        chunks = []
+        async for chunk in _stream_response(mock_response):
+            chunks.append(chunk)
+
+        assert len(chunks) == 2  # content chunk + [DONE]
+        first = json.loads(chunks[0].split("data: ")[1])
+        delta = first["choices"][0]["delta"]
+        assert delta["content"] == "thinking"
+        assert "reasoning_content" not in delta
+        assert chunks[1] == "data: [DONE]\n\n"
+
+    @pytest.mark.asyncio
+    async def test_role_deduplication(self):
+        async def mock_aiter_lines():
+            yield 'data: {"choices":[{"delta":{"role":"assistant","content":"Hello"}}]}'
+            yield 'data: {"choices":[{"delta":{"role":"assistant","content":" world"}}]}'
+
+        mock_response = MagicMock()
+        mock_response.aiter_lines = mock_aiter_lines
+
+        chunks = []
+        async for chunk in _stream_response(mock_response):
+            chunks.append(chunk)
+
+        assert len(chunks) == 3
+        first = json.loads(chunks[0].split("data: ")[1])
+        second = json.loads(chunks[1].split("data: ")[1])
+        assert first["choices"][0]["delta"]["role"] == "assistant"
+        assert "role" not in second["choices"][0]["delta"]
+        assert chunks[2] == "data: [DONE]\n\n"
+
+    @pytest.mark.asyncio
+    async def test_empty_usage_cleanup(self):
+        async def mock_aiter_lines():
+            yield 'data: {"choices":[{"delta":{"content":"Hi"}}],"usage":{"prompt_tokens":0,"completion_tokens":0}}'
+
+        mock_response = MagicMock()
+        mock_response.aiter_lines = mock_aiter_lines
+
+        chunks = []
+        async for chunk in _stream_response(mock_response):
+            chunks.append(chunk)
+
+        assert len(chunks) == 2
+        first = json.loads(chunks[0].split("data: ")[1])
+        assert "usage" not in first
+
+    @pytest.mark.asyncio
+    async def test_done_terminator(self):
+        async def mock_aiter_lines():
+            yield 'data: {"choices":[{"delta":{"content":"Hello"}}]}'
+
+        mock_response = MagicMock()
+        mock_response.aiter_lines = mock_aiter_lines
+
+        chunks = []
+        async for chunk in _stream_response(mock_response):
+            chunks.append(chunk)
+
+        assert len(chunks) == 2
+        assert chunks[-1] == "data: [DONE]\n\n"
+
+    @pytest.mark.asyncio
+    async def test_explicit_done_not_duplicated(self):
+        async def mock_aiter_lines():
+            yield 'data: {"choices":[{"delta":{"content":"Hello"}}]}'
+            yield "data: [DONE]"
+
+        mock_response = MagicMock()
+        mock_response.aiter_lines = mock_aiter_lines
+
+        chunks = []
+        async for chunk in _stream_response(mock_response):
+            chunks.append(chunk)
+
+        done_count = sum(1 for c in chunks if c == "data: [DONE]\n\n")
+        assert done_count == 1
+        assert chunks[-1] == "data: [DONE]\n\n"
