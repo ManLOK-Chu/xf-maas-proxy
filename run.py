@@ -1,6 +1,5 @@
 import argparse
 import logging
-from pathlib import Path
 
 import uvicorn
 
@@ -17,19 +16,18 @@ def main():
     if isinstance(level, int):
         logging.basicConfig(level=level)
 
-    # Use absolute paths for reload_excludes to work around a uvicorn bug
-    # where relative exclude_dirs fail to match absolute paths from watchfiles.
-    reload_excludes = [
-        str(Path(p).resolve()) for p in (".git", ".claude")
-    ]
-
+    # Restrict reload to the app/ directory only.
+    # Uvicorn's default reload_dirs is Path.cwd(), which includes .git and
+    # other directories. Its reload_dirs_excludes logic only removes dirs that
+    # are *parents* of the watched dir, not subdirs — so .git is never excluded.
+    # Limiting reload_dirs to app/ prevents watchfiles from watching .git at all.
     uvicorn.run(
         "app.main:app",
         host=settings.server.host,
         port=settings.server.port,
         log_level=settings.server.log_level,
         reload=args.reload,
-        reload_excludes=reload_excludes,
+        reload_dirs=["app"],
     )
 
 
