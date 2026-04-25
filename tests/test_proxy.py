@@ -1,7 +1,6 @@
 import json
 import pytest
 from fastapi import Request
-from starlette.datastructures import Headers
 from httpx import Response as HttpxResponse
 
 from app.proxy import proxy_chat_completion

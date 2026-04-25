@@ -3,7 +3,7 @@ import logging
 from typing import Any, Dict
 
 import httpx
-from fastapi import HTTPException, Request
+from fastapi import Request
 
 from app.config import settings
 from app.errors import convert_maas_error

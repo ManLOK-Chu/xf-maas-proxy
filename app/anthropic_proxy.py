@@ -85,7 +85,9 @@ async def proxy_anthropic_chat_completion(
             await client.aclose()
             raise _convert_anthropic_error(response)
 
-        return make_sse_streaming_response(_stream_anthropic_response(response, client, model))
+        return make_sse_streaming_response(
+            _stream_anthropic_response(response, client, model)
+        )
 
     # Non-streaming
     async with httpx.AsyncClient(timeout=300.0) as client:

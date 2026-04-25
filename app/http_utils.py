@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any, AsyncGenerator
+from typing import AsyncGenerator
 
 import httpx
 from fastapi import HTTPException
