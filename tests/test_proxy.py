@@ -8,6 +8,16 @@ from app.proxy import proxy_chat_completion
 from unittest.mock import AsyncMock, patch, MagicMock
 
 
+def _mock_async_client(post_return=None, post_side_effect=None):
+    """Return a mock AsyncClient that supports both context-manager and direct usage."""
+    mock_client = MagicMock()
+    mock_client.post = AsyncMock(return_value=post_return, side_effect=post_side_effect)
+    mock_client.aclose = AsyncMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=None)
+    return mock_client
+
+
 class TestProxyChatCompletion:
     @pytest.fixture
     def mock_request(self):
@@ -43,9 +53,8 @@ class TestProxyChatCompletion:
             },
         )
 
-        with patch(
-            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
-        ):
+        mock_client = _mock_async_client(post_return=mock_response)
+        with patch("httpx.AsyncClient", return_value=mock_client):
             with patch(
                 "app.config.settings.maas.api_base", "https://test.example.com/v2"
             ):
@@ -75,9 +84,8 @@ class TestProxyChatCompletion:
         mock_response.aiter_lines = mock_aiter_lines
         mock_response.headers = {"content-type": "text/event-stream"}
 
-        with patch(
-            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
-        ):
+        mock_client = _mock_async_client(post_return=mock_response)
+        with patch("httpx.AsyncClient", return_value=mock_client):
             with patch(
                 "app.config.settings.maas.api_base", "https://test.example.com/v2"
             ):
@@ -101,9 +109,8 @@ class TestProxyChatCompletion:
             json={"error": "invalid_api_key"},
         )
 
-        with patch(
-            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
-        ):
+        mock_client = _mock_async_client(post_return=mock_response)
+        with patch("httpx.AsyncClient", return_value=mock_client):
             with patch(
                 "app.config.settings.maas.api_base", "https://test.example.com/v2"
             ):
@@ -119,3 +126,47 @@ class TestProxyChatCompletion:
                     await proxy_chat_completion(mock_request, body, headers)
 
                 assert exc_info.value.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_timeout_error(self, mock_request):
+        import httpx
+        from fastapi import HTTPException
+
+        mock_client = _mock_async_client(post_side_effect=httpx.TimeoutException("timeout"))
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with patch(
+                "app.config.settings.maas.api_base", "https://test.example.com/v2"
+            ):
+                body = {
+                    "model": "xopglm5",
+                    "messages": [{"role": "user", "content": "Hi"}],
+                }
+                headers = {"authorization": "Bearer test-key"}
+                with pytest.raises(HTTPException) as exc_info:
+                    await proxy_chat_completion(mock_request, body, headers)
+
+                assert exc_info.value.status_code == 504
+                detail = json.loads(exc_info.value.detail)
+                assert detail["error"]["type"] == "timeout"
+
+    @pytest.mark.asyncio
+    async def test_connect_error(self, mock_request):
+        import httpx
+        from fastapi import HTTPException
+
+        mock_client = _mock_async_client(post_side_effect=httpx.ConnectError("connection failed"))
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with patch(
+                "app.config.settings.maas.api_base", "https://test.example.com/v2"
+            ):
+                body = {
+                    "model": "xopglm5",
+                    "messages": [{"role": "user", "content": "Hi"}],
+                }
+                headers = {"authorization": "Bearer test-key"}
+                with pytest.raises(HTTPException) as exc_info:
+                    await proxy_chat_completion(mock_request, body, headers)
+
+                assert exc_info.value.status_code == 502
+                detail = json.loads(exc_info.value.detail)
+                assert detail["error"]["type"] == "connection_error"

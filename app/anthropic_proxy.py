@@ -4,10 +4,10 @@ from typing import Any, Dict
 
 import httpx
 from fastapi import HTTPException, Request
-from starlette.responses import StreamingResponse
 
 from app.config import settings
 from app.anthropic_mapper import adapt_anthropic_response, _stream_anthropic_response
+from app.http_utils import convert_http_exception, make_sse_streaming_response
 
 logger = logging.getLogger(__name__)
 
@@ -77,48 +77,15 @@ async def proxy_anthropic_chat_completion(
                 json=body,
                 headers=forward_headers,
             )
-        except httpx.TimeoutException:
+        except httpx.HTTPError as exc:
             await client.aclose()
-            raise HTTPException(
-                status_code=504,
-                detail=json.dumps(
-                    {
-                        "error": {
-                            "message": "Gateway timeout",
-                            "type": "timeout",
-                            "code": "504",
-                        }
-                    }
-                ),
-            )
-        except httpx.ConnectError:
-            await client.aclose()
-            raise HTTPException(
-                status_code=502,
-                detail=json.dumps(
-                    {
-                        "error": {
-                            "message": "Bad gateway",
-                            "type": "connection_error",
-                            "code": "502",
-                        }
-                    }
-                ),
-            )
+            raise convert_http_exception(exc)
 
         if response.status_code >= 400:
             await client.aclose()
             raise _convert_anthropic_error(response)
 
-        return StreamingResponse(
-            _stream_anthropic_response(response, client, model),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
+        return make_sse_streaming_response(_stream_anthropic_response(response, client, model))
 
     # Non-streaming
     async with httpx.AsyncClient(timeout=300.0) as client:
@@ -128,32 +95,8 @@ async def proxy_anthropic_chat_completion(
                 json=body,
                 headers=forward_headers,
             )
-        except httpx.TimeoutException:
-            raise HTTPException(
-                status_code=504,
-                detail=json.dumps(
-                    {
-                        "error": {
-                            "message": "Gateway timeout",
-                            "type": "timeout",
-                            "code": "504",
-                        }
-                    }
-                ),
-            )
-        except httpx.ConnectError:
-            raise HTTPException(
-                status_code=502,
-                detail=json.dumps(
-                    {
-                        "error": {
-                            "message": "Bad gateway",
-                            "type": "connection_error",
-                            "code": "502",
-                        }
-                    }
-                ),
-            )
+        except httpx.HTTPError as exc:
+            raise convert_http_exception(exc)
 
     if response.status_code >= 400:
         raise _convert_anthropic_error(response)

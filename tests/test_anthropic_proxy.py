@@ -12,6 +12,16 @@ from app.anthropic_proxy import (
 from unittest.mock import AsyncMock, patch, MagicMock
 
 
+def _mock_async_client(post_return=None, post_side_effect=None):
+    """Return a mock AsyncClient that supports both context-manager and direct usage."""
+    mock_client = MagicMock()
+    mock_client.post = AsyncMock(return_value=post_return, side_effect=post_side_effect)
+    mock_client.aclose = AsyncMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=None)
+    return mock_client
+
+
 class TestExtractApiKey:
     def test_from_authorization_header(self):
         headers = {"authorization": "Bearer sk-ant-test-key"}
@@ -90,9 +100,8 @@ class TestProxyAnthropicChatCompletion:
             },
         )
 
-        with patch(
-            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
-        ):
+        mock_client = _mock_async_client(post_return=mock_response)
+        with patch("httpx.AsyncClient", return_value=mock_client):
             with patch(
                 "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
             ):
@@ -118,16 +127,16 @@ class TestProxyAnthropicChatCompletion:
         async def mock_aiter_lines():
             lines = [
                 "event: message_start",
-                'data: {"type":"message_start","message":{"id":"msg_01","type":"message","role":"assistant","content":[],"model":"claude-3-5-sonnet","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}',
+                '{"type":"message_start","message":{"id":"msg_01","type":"message","role":"assistant","content":[],"model":"claude-3-5-sonnet","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}',
                 "",
                 "event: content_block_delta",
-                'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}',
+                '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}',
                 "",
                 "event: message_delta",
-                'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}',
+                '{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}}',
                 "",
                 "event: message_stop",
-                'data: {"type":"message_stop"}',
+                '{"type":"message_stop"}',
             ]
             for line in lines:
                 yield line
@@ -137,9 +146,8 @@ class TestProxyAnthropicChatCompletion:
         mock_response.aiter_lines = mock_aiter_lines
         mock_response.headers = {"content-type": "text/event-stream"}
 
-        with patch(
-            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
-        ):
+        mock_client = _mock_async_client(post_return=mock_response)
+        with patch("httpx.AsyncClient", return_value=mock_client):
             with patch(
                 "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
             ):
@@ -168,9 +176,8 @@ class TestProxyAnthropicChatCompletion:
             },
         )
 
-        with patch(
-            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
-        ):
+        mock_client = _mock_async_client(post_return=mock_response)
+        with patch("httpx.AsyncClient", return_value=mock_client):
             with patch(
                 "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
             ):
@@ -192,13 +199,49 @@ class TestProxyAnthropicChatCompletion:
 
     @pytest.mark.asyncio
     async def test_timeout_error(self, mock_request):
-        with patch(
-            "httpx.AsyncClient.post",
-            new_callable=AsyncMock,
-            side_effect=Exception("timeout"),
-        ):
-            # Simulate timeout by raising the right exception
-            pass
+        import httpx
+        from fastapi import HTTPException
+
+        mock_client = _mock_async_client(post_side_effect=httpx.TimeoutException("timeout"))
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with patch(
+                "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+            ):
+                body = {
+                    "model": "claude-3-5-sonnet-20241022",
+                    "messages": [{"role": "user", "content": "Hi"}],
+                    "max_tokens": 1024,
+                }
+                headers = {"authorization": "Bearer test-key"}
+                with pytest.raises(HTTPException) as exc_info:
+                    await proxy_anthropic_chat_completion(mock_request, body, headers)
+
+                assert exc_info.value.status_code == 504
+                detail = json.loads(exc_info.value.detail)
+                assert detail["error"]["type"] == "timeout"
+
+    @pytest.mark.asyncio
+    async def test_connect_error(self, mock_request):
+        import httpx
+        from fastapi import HTTPException
+
+        mock_client = _mock_async_client(post_side_effect=httpx.ConnectError("connection failed"))
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with patch(
+                "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+            ):
+                body = {
+                    "model": "claude-3-5-sonnet-20241022",
+                    "messages": [{"role": "user", "content": "Hi"}],
+                    "max_tokens": 1024,
+                }
+                headers = {"authorization": "Bearer test-key"}
+                with pytest.raises(HTTPException) as exc_info:
+                    await proxy_anthropic_chat_completion(mock_request, body, headers)
+
+                assert exc_info.value.status_code == 502
+                detail = json.loads(exc_info.value.detail)
+                assert detail["error"]["type"] == "connection_error"
 
     @pytest.mark.asyncio
     async def test_uses_correct_headers(self, mock_request):
@@ -216,8 +259,8 @@ class TestProxyAnthropicChatCompletion:
             },
         )
 
-        post_mock = AsyncMock(return_value=mock_response)
-        with patch("httpx.AsyncClient.post", post_mock):
+        mock_client = _mock_async_client(post_return=mock_response)
+        with patch("httpx.AsyncClient", return_value=mock_client):
             with patch(
                 "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
             ):
@@ -229,7 +272,7 @@ class TestProxyAnthropicChatCompletion:
                 headers = {"authorization": "Bearer sk-ant-test"}
                 await proxy_anthropic_chat_completion(mock_request, body, headers)
 
-                call_kwargs = post_mock.call_args.kwargs
+                call_kwargs = mock_client.post.call_args.kwargs
                 assert call_kwargs["headers"]["x-api-key"] == "sk-ant-test"
                 assert call_kwargs["headers"]["anthropic-version"] == "2023-06-01"
                 assert call_kwargs["headers"]["Content-Type"] == "application/json"

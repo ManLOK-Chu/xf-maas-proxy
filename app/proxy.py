@@ -4,10 +4,10 @@ from typing import Any, Dict
 
 import httpx
 from fastapi import HTTPException, Request
-from starlette.responses import StreamingResponse
 
 from app.config import settings
 from app.errors import convert_maas_error
+from app.http_utils import convert_http_exception, make_sse_streaming_response
 from app.mapper import adapt_response, adapt_stream_chunk
 
 logger = logging.getLogger(__name__)
@@ -42,48 +42,15 @@ async def proxy_chat_completion(
                 json=body,
                 headers=forward_headers,
             )
-        except httpx.TimeoutException:
+        except httpx.HTTPError as exc:
             await client.aclose()
-            raise HTTPException(
-                status_code=504,
-                detail=json.dumps(
-                    {
-                        "error": {
-                            "message": "Gateway timeout",
-                            "type": "timeout",
-                            "code": "504",
-                        }
-                    }
-                ),
-            )
-        except httpx.ConnectError:
-            await client.aclose()
-            raise HTTPException(
-                status_code=502,
-                detail=json.dumps(
-                    {
-                        "error": {
-                            "message": "Bad gateway",
-                            "type": "connection_error",
-                            "code": "502",
-                        }
-                    }
-                ),
-            )
+            raise convert_http_exception(exc)
 
         if response.status_code >= 400:
             await client.aclose()
             raise convert_maas_error(response)
 
-        return StreamingResponse(
-            _stream_response(response, client),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
+        return make_sse_streaming_response(_stream_response(response, client))
 
     # Non-streaming: use context manager (client closes automatically)
     async with httpx.AsyncClient(timeout=300.0) as client:
@@ -93,32 +60,8 @@ async def proxy_chat_completion(
                 json=body,
                 headers=forward_headers,
             )
-        except httpx.TimeoutException:
-            raise HTTPException(
-                status_code=504,
-                detail=json.dumps(
-                    {
-                        "error": {
-                            "message": "Gateway timeout",
-                            "type": "timeout",
-                            "code": "504",
-                        }
-                    }
-                ),
-            )
-        except httpx.ConnectError:
-            raise HTTPException(
-                status_code=502,
-                detail=json.dumps(
-                    {
-                        "error": {
-                            "message": "Bad gateway",
-                            "type": "connection_error",
-                            "code": "502",
-                        }
-                    }
-                ),
-            )
+        except httpx.HTTPError as exc:
+            raise convert_http_exception(exc)
 
     if response.status_code >= 400:
         raise convert_maas_error(response)
