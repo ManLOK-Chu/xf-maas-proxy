@@ -5,10 +5,27 @@ from typing import Any, Dict, Optional
 
 import httpx
 
+from app.config import settings
 from app.mapper import adapt_stream_chunk
 from app.models import ChatCompletionRequest
 
 logger = logging.getLogger(__name__)
+
+
+def resolve_anthropic_model(model: str) -> str:
+    """Resolve a proxy model name to an actual Anthropic model ID.
+
+    Priority:
+    1. Explicit mapping in config.yaml ``models`` section.
+    2. Auto-strip the ``anthropic-`` proxy namespace prefix.
+    3. Passthrough as-is.
+    """
+    mapped = settings.models.get(model)
+    if mapped:
+        return mapped
+    if model.startswith("anthropic-"):
+        return model[len("anthropic-"):]
+    return model
 
 
 def adapt_anthropic_request(body: ChatCompletionRequest) -> Dict[str, Any]:

@@ -93,7 +93,7 @@ class TestProxyAnthropicChatCompletion:
                 "type": "message",
                 "role": "assistant",
                 "content": [{"type": "text", "text": "Hello from Claude"}],
-                "model": "claude-3-5-sonnet-20241022",
+                "model": "anthropic-3-5-sonnet-20241022",
                 "stop_reason": "end_turn",
                 "usage": {"input_tokens": 10, "output_tokens": 5},
             },
@@ -104,7 +104,7 @@ class TestProxyAnthropicChatCompletion:
             "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
         ):
             body = {
-                "model": "claude-3-5-sonnet-20241022",
+                "model": "anthropic-3-5-sonnet-20241022",
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 1024,
             }
@@ -125,7 +125,7 @@ class TestProxyAnthropicChatCompletion:
         async def mock_aiter_lines():
             lines = [
                 "event: message_start",
-                '{"type":"message_start","message":{"id":"msg_01","type":"message","role":"assistant","content":[],"model":"claude-3-5-sonnet","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}',
+                '{"type":"message_start","message":{"id":"msg_01","type":"message","role":"assistant","content":[],"model":"anthropic-3-5-sonnet","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}',
                 "",
                 "event: content_block_delta",
                 '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}',
@@ -149,7 +149,7 @@ class TestProxyAnthropicChatCompletion:
             "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
         ):
             body = {
-                "model": "claude-3-5-sonnet-20241022",
+                "model": "anthropic-3-5-sonnet-20241022",
                 "messages": [{"role": "user", "content": "Hi"}],
                 "stream": True,
                 "max_tokens": 1024,
@@ -178,7 +178,7 @@ class TestProxyAnthropicChatCompletion:
             "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
         ):
             body = {
-                "model": "claude-3-5-sonnet-20241022",
+                "model": "anthropic-3-5-sonnet-20241022",
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 1024,
             }
@@ -203,7 +203,7 @@ class TestProxyAnthropicChatCompletion:
             "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
         ):
             body = {
-                "model": "claude-3-5-sonnet-20241022",
+                "model": "anthropic-3-5-sonnet-20241022",
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 1024,
             }
@@ -225,7 +225,7 @@ class TestProxyAnthropicChatCompletion:
             "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
         ):
             body = {
-                "model": "claude-3-5-sonnet-20241022",
+                "model": "anthropic-3-5-sonnet-20241022",
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 1024,
             }
@@ -247,9 +247,43 @@ class TestProxyAnthropicChatCompletion:
                 "type": "message",
                 "role": "assistant",
                 "content": [{"type": "text", "text": "Hello"}],
-                "model": "claude-3-5-sonnet",
+                "model": "anthropic-3-5-sonnet",
                 "stop_reason": "end_turn",
                 "usage": {"input_tokens": 5, "output_tokens": 1},
+            },
+        )
+
+        mock_client = _mock_async_client(post_return=mock_response)
+        with patch(
+            "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+        ):
+            body = {
+                "model": "anthropic-3-5-sonnet-20241022",
+                "messages": [{"role": "user", "content": "Hi"}],
+                "max_tokens": 1024,
+            }
+            headers = {"authorization": "Bearer sk-ant-test"}
+            await proxy_anthropic_chat_completion(mock_client, mock_request, body, headers)
+
+            call_kwargs = mock_client.post.call_args.kwargs
+            assert call_kwargs["headers"]["x-api-key"] == "sk-ant-test"
+            assert call_kwargs["headers"]["anthropic-version"] == "2023-06-01"
+            assert call_kwargs["headers"]["Content-Type"] == "application/json"
+            assert call_kwargs["url"] == "https://api.anthropic.com/v1/messages"
+
+    @pytest.mark.asyncio
+    async def test_original_model_overrides_response_model(self, mock_request):
+        """When original_model is provided, it should override the model in the response."""
+        mock_response = HttpxResponse(
+            status_code=200,
+            json={
+                "id": "msg_01X",
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Hello"}],
+                "model": "claude-3-5-sonnet-20241022",
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
             },
         )
 
@@ -262,11 +296,9 @@ class TestProxyAnthropicChatCompletion:
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 1024,
             }
-            headers = {"authorization": "Bearer sk-ant-test"}
-            await proxy_anthropic_chat_completion(mock_client, mock_request, body, headers)
+            headers = {"authorization": "Bearer test-key"}
+            result = await proxy_anthropic_chat_completion(
+                mock_client, mock_request, body, headers, original_model="anthropic-glm-51"
+            )
 
-            call_kwargs = mock_client.post.call_args.kwargs
-            assert call_kwargs["headers"]["x-api-key"] == "sk-ant-test"
-            assert call_kwargs["headers"]["anthropic-version"] == "2023-06-01"
-            assert call_kwargs["headers"]["Content-Type"] == "application/json"
-            assert call_kwargs["url"] == "https://api.anthropic.com/v1/messages"
+            assert result["model"] == "anthropic-glm-51"

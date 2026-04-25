@@ -22,6 +22,7 @@ def main():
         port=settings.server.port,
         log_level=settings.server.log_level,
         reload=args.reload,
+        reload_excludes=[".git"],
     )
 
 

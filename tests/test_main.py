@@ -45,7 +45,7 @@ class TestListModels:
                     ]
                     assert len(maas_models) == 1
                     assert len(anthropic_models) > 0
-                    assert anthropic_models[0]["id"].startswith("claude-")
+                    assert anthropic_models[0]["id"].startswith("anthropic-")
 
 
 class TestChatCompletions:
@@ -123,12 +123,12 @@ class TestChatCompletions:
             assert response.status_code == 422
 
     def test_anthropic_routing(self):
-        """When model starts with 'claude-', the request should be routed to Anthropic."""
+        """When model starts with 'anthropic-', the request should be routed to Anthropic."""
         mock_proxy_response = {
             "id": "msg_01",
             "object": "chat.completion",
             "created": 1700000000,
-            "model": "claude-3-5-sonnet-20241022",
+            "model": "anthropic-3-5-sonnet-20241022",
             "choices": [
                 {
                     "index": 0,
@@ -148,7 +148,7 @@ class TestChatCompletions:
                 response = client.post(
                     "/v1/chat/completions",
                     json={
-                        "model": "claude-3-5-sonnet-20241022",
+                        "model": "anthropic-3-5-sonnet-20241022",
                         "messages": [{"role": "user", "content": "Hello"}],
                     },
                     headers={"Authorization": "Bearer test-key"},
@@ -157,13 +157,54 @@ class TestChatCompletions:
                 data = response.json()
                 assert data["choices"][0]["message"]["content"] == "Hello from Claude!"
 
+    def test_anthropic_routing_with_model_mapping(self):
+        """Model name should be mapped before sending to Anthropic, and original name restored in response."""
+        mock_proxy_response = {
+            "id": "msg_01",
+            "object": "chat.completion",
+            "created": 1700000000,
+            "model": "anthropic-glm-51",  # original model restored
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "Hello from Claude!"},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        }
+
+        with patch(
+            "app.main.proxy_anthropic_chat_completion",
+            new_callable=AsyncMock,
+            return_value=mock_proxy_response,
+        ) as mock_proxy:
+            with TestClient(app) as client:
+                with patch("app.config.settings.models", {"anthropic-glm-51": "claude-3-5-sonnet-20241022"}):
+                    response = client.post(
+                        "/v1/chat/completions",
+                        json={
+                            "model": "anthropic-glm-51",
+                            "messages": [{"role": "user", "content": "Hello"}],
+                        },
+                        headers={"Authorization": "Bearer test-key"},
+                    )
+                    assert response.status_code == 200
+                    data = response.json()
+                    assert data["model"] == "anthropic-glm-51"
+                    # Verify the mapped model was passed to proxy
+                    call_args = mock_proxy.call_args
+                    assert call_args.kwargs["original_model"] == "anthropic-glm-51"
+                    forwarded_body = call_args.args[2]
+                    assert forwarded_body["model"] == "claude-3-5-sonnet-20241022"
+
     def test_anthropic_routing_disabled_when_not_configured(self):
-        """When anthropic is not configured, claude models should still route to MaaS."""
+        """When anthropic is not configured, anthropic models should still route to MaaS."""
         mock_proxy_response = {
             "id": "chatcmpl-test",
             "object": "chat.completion",
             "created": 1700000000,
-            "model": "claude-3-5-sonnet-20241022",
+            "model": "anthropic-3-5-sonnet-20241022",
             "choices": [
                 {
                     "index": 0,
@@ -183,7 +224,7 @@ class TestChatCompletions:
                     response = client.post(
                         "/v1/chat/completions",
                         json={
-                            "model": "claude-3-5-sonnet-20241022",
+                            "model": "anthropic-3-5-sonnet-20241022",
                             "messages": [{"role": "user", "content": "Hello"}],
                         },
                         headers={"Authorization": "Bearer test-key"},

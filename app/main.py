@@ -9,7 +9,7 @@ from app.config import settings
 from app.mapper import adapt_request
 from app.models import ChatCompletionRequest
 from app.proxy import proxy_chat_completion
-from app.anthropic_mapper import adapt_anthropic_request
+from app.anthropic_mapper import adapt_anthropic_request, resolve_anthropic_model
 from app.anthropic_proxy import proxy_anthropic_chat_completion
 
 logger = logging.getLogger(__name__)
@@ -31,12 +31,12 @@ app = FastAPI(
 
 # Common Anthropic model IDs exposed when anthropic is configured
 ANTHROPIC_MODELS = [
-    "claude-3-5-sonnet-20241022",
-    "claude-3-5-sonnet-latest",
-    "claude-3-opus-20240229",
-    "claude-3-opus-latest",
-    "claude-3-haiku-20240307",
-    "claude-3-haiku-latest",
+    "anthropic-3-5-sonnet-20241022",
+    "anthropic-3-5-sonnet-latest",
+    "anthropic-3-opus-20240229",
+    "anthropic-3-opus-latest",
+    "anthropic-3-haiku-20240307",
+    "anthropic-3-haiku-latest",
 ]
 
 
@@ -98,14 +98,17 @@ async def chat_completions(
 
     client = request.app.state.http_client
 
-    # Route to Anthropic if configured and model looks like a Claude model
+    # Route to Anthropic if configured and model looks like an Anthropic model
     if (
         settings.anthropic
         and settings.anthropic.api_base
-        and body.model.startswith("claude-")
+        and body.model.startswith("anthropic-")
     ):
         anthropic_body = adapt_anthropic_request(body)
-        result = await proxy_anthropic_chat_completion(client, request, anthropic_body, headers)
+        anthropic_body["model"] = resolve_anthropic_model(body.model)
+        result = await proxy_anthropic_chat_completion(
+            client, request, anthropic_body, headers, original_model=body.model
+        )
         if isinstance(result, StreamingResponse):
             return result
         return JSONResponse(content=result)

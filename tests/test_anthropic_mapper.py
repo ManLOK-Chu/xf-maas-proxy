@@ -1,5 +1,5 @@
 import json
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -8,6 +8,7 @@ from app.anthropic_mapper import (
     adapt_anthropic_response,
     _stream_anthropic_response,
     _map_stop_reason,
+    resolve_anthropic_model,
 )
 from app.models import ChatCompletionRequest
 
@@ -15,7 +16,7 @@ from app.models import ChatCompletionRequest
 class TestAdaptAnthropicRequest:
     def test_passes_through_basic_fields(self):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[{"role": "user", "content": "Hello"}],
             temperature=0.5,
             max_tokens=1024,
@@ -23,7 +24,7 @@ class TestAdaptAnthropicRequest:
         )
         result = adapt_anthropic_request(body)
 
-        assert result["model"] == "claude-3-5-sonnet-20241022"
+        assert result["model"] == "anthropic-3-5-sonnet-20241022"
         assert result["messages"] == [{"role": "user", "content": "Hello"}]
         assert result["temperature"] == 0.5
         assert result["max_tokens"] == 1024
@@ -32,7 +33,7 @@ class TestAdaptAnthropicRequest:
 
     def test_extracts_system_messages(self):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[
                 {"role": "system", "content": "You are helpful."},
                 {"role": "user", "content": "Hi"},
@@ -45,7 +46,7 @@ class TestAdaptAnthropicRequest:
 
     def test_joins_multiple_system_messages(self):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[
                 {"role": "system", "content": "Line 1."},
                 {"role": "system", "content": "Line 2."},
@@ -58,7 +59,7 @@ class TestAdaptAnthropicRequest:
 
     def test_converts_stop_string_to_list(self):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[{"role": "user", "content": "Hi"}],
             stop="STOP",
         )
@@ -69,7 +70,7 @@ class TestAdaptAnthropicRequest:
 
     def test_converts_stop_list_to_list(self):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[{"role": "user", "content": "Hi"}],
             stop=["STOP", "END"],
         )
@@ -79,7 +80,7 @@ class TestAdaptAnthropicRequest:
 
     def test_filters_unsupported_fields(self):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[{"role": "user", "content": "Hi"}],
             tools=[{"type": "function", "function": {"name": "foo"}}],
             tool_choice="auto",
@@ -97,7 +98,7 @@ class TestAdaptAnthropicRequest:
         # max_tokens defaults to 4096 in the model, so this is more of a
         # safety-net test for the unlikely case it is explicitly None.
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[{"role": "user", "content": "Hi"}],
         )
         result = adapt_anthropic_request(body)
@@ -106,7 +107,7 @@ class TestAdaptAnthropicRequest:
 
     def test_converts_tool_role_messages(self):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[
                 {"role": "user", "content": "Hi"},
                 {"role": "assistant", "content": "Hello"},
@@ -125,7 +126,7 @@ class TestAdaptAnthropicRequest:
 
     def test_groups_multiple_tool_messages(self):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[
                 {"role": "user", "content": "Q"},
                 {"role": "tool", "tool_call_id": "call_1", "content": "R1"},
@@ -144,7 +145,7 @@ class TestAdaptAnthropicRequest:
 
     def test_tool_message_without_tool_call_id_warns(self, caplog):
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[
                 {"role": "user", "content": "Hi"},
                 {"role": "tool", "content": "result"},
@@ -164,7 +165,7 @@ class TestAdaptAnthropicRequest:
         from app.models import ChatMessage
 
         body = ChatCompletionRequest(
-            model="claude-3-5-sonnet-20241022",
+            model="anthropic-3-5-sonnet-20241022",
             messages=[
                 ChatMessage(role="user", content="Hi"),
                 ChatMessage.model_construct(role="tool", tool_call_id="1", content=42),
@@ -206,15 +207,15 @@ class TestAdaptAnthropicResponse:
             "type": "message",
             "role": "assistant",
             "content": [{"type": "text", "text": "Hello there"}],
-            "model": "claude-3-5-sonnet-20241022",
+            "model": "anthropic-3-5-sonnet-20241022",
             "stop_reason": "end_turn",
             "usage": {"input_tokens": 10, "output_tokens": 5},
         }
-        result = adapt_anthropic_response(anthropic_resp, "claude-3-5-sonnet-20241022")
+        result = adapt_anthropic_response(anthropic_resp, "anthropic-3-5-sonnet-20241022")
 
         assert result["id"] == "msg_01X"
         assert result["object"] == "chat.completion"
-        assert result["model"] == "claude-3-5-sonnet-20241022"
+        assert result["model"] == "anthropic-3-5-sonnet-20241022"
         assert result["choices"][0]["message"]["role"] == "assistant"
         assert result["choices"][0]["message"]["content"] == "Hello there"
         assert result["choices"][0]["finish_reason"] == "stop"
@@ -231,11 +232,11 @@ class TestAdaptAnthropicResponse:
                 {"type": "text", "text": "Part 1. "},
                 {"type": "text", "text": "Part 2."},
             ],
-            "model": "claude-3-opus-20240229",
+            "model": "anthropic-3-opus-20240229",
             "stop_reason": "max_tokens",
             "usage": {"input_tokens": 20, "output_tokens": 10},
         }
-        result = adapt_anthropic_response(anthropic_resp, "claude-3-opus-20240229")
+        result = adapt_anthropic_response(anthropic_resp, "anthropic-3-opus-20240229")
 
         assert result["choices"][0]["message"]["content"] == "Part 1. Part 2."
         assert result["choices"][0]["finish_reason"] == "length"
@@ -247,7 +248,7 @@ class TestStreamAnthropicResponse:
         """Simulate Anthropic SSE stream and verify OpenAI-format output."""
         lines = [
             "event: message_start",
-            'data: {"type":"message_start","message":{"id":"msg_01","type":"message","role":"assistant","content":[],"model":"claude-3-5-sonnet","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}',
+            'data: {"type":"message_start","message":{"id":"msg_01","type":"message","role":"assistant","content":[],"model":"anthropic-3-5-sonnet","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}',
             "",
             "event: content_block_start",
             'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
@@ -274,7 +275,7 @@ class TestStreamAnthropicResponse:
 
         chunks = []
         async for chunk in _stream_anthropic_response(
-            mock_response, "claude-3-5-sonnet"
+            mock_response, "anthropic-3-5-sonnet"
         ):
             chunks.append(chunk)
 
@@ -300,7 +301,7 @@ class TestStreamAnthropicResponse:
         """Stream with no text deltas should still yield final chunk and DONE."""
         lines = [
             "event: message_start",
-            'data: {"type":"message_start","message":{"id":"msg_02","type":"message","role":"assistant","content":[],"model":"claude-3","stop_reason":null,"usage":{"input_tokens":5,"output_tokens":1}}}',
+            'data: {"type":"message_start","message":{"id":"msg_02","type":"message","role":"assistant","content":[],"model":"anthropic-3","stop_reason":null,"usage":{"input_tokens":5,"output_tokens":1}}}',
             "",
             "event: message_delta",
             'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":0}}',
@@ -318,7 +319,7 @@ class TestStreamAnthropicResponse:
 
         chunks = []
         async for chunk in _stream_anthropic_response(
-            mock_response, "claude-3"
+            mock_response, "anthropic-3"
         ):
             chunks.append(chunk)
 
@@ -330,3 +331,19 @@ class TestStreamAnthropicResponse:
 
         # Then DONE
         assert len(chunks) == 2
+
+
+class TestResolveAnthropicModel:
+    def test_explicit_mapping_takes_priority(self):
+        with patch("app.anthropic_mapper.settings.models", {"anthropic-glm-51": "claude-3-5-sonnet-20241022"}):
+            assert resolve_anthropic_model("anthropic-glm-51") == "claude-3-5-sonnet-20241022"
+
+    def test_auto_convert_anthropic_prefix(self):
+        with patch("app.anthropic_mapper.settings.models", {}):
+            assert resolve_anthropic_model("anthropic-3-5-sonnet-20241022") == "3-5-sonnet-20241022"
+            assert resolve_anthropic_model("anthropic-3-opus-20240229") == "3-opus-20240229"
+
+    def test_passthrough_non_anthropic(self):
+        with patch("app.anthropic_mapper.settings.models", {}):
+            assert resolve_anthropic_model("gpt-4o") == "gpt-4o"
+            assert resolve_anthropic_model("xopglm5") == "xopglm5"

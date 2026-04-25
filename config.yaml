@@ -5,13 +5,14 @@ maas:
   lora_id: "0"
 
 anthropic:
-  api_base: "https://api.anthropic.com/v1"
+  api_base: "https://maas-coding-api.cn-huabei-1.xf-yun.com/anthropic/v1"
   # api_key is optional; when empty the proxy uses the Authorization header
   api_key: ""
 
 models:
   glm-5: "xopglm5"
   glm-51: "xopglm51"
+  anthropic-glm-51: "astron-code-latest"
 
 server:
   host: "127.0.0.1"

@@ -57,10 +57,11 @@ async def proxy_anthropic_chat_completion(
     request: Request,
     body: Dict[str, Any],
     headers: Dict[str, str],
+    original_model: str = "",
 ) -> Dict[str, Any] | StreamingResponse:
     """Forward a chat completion request to the Anthropic backend."""
     is_stream = body.get("stream", False)
-    model = body.get("model", "")
+    model = original_model or body.get("model", "")
 
     api_key = _extract_api_key(headers)
 
