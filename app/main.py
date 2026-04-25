@@ -1,5 +1,7 @@
 import logging
+from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -12,10 +14,19 @@ from app.anthropic_proxy import proxy_anthropic_chat_completion
 
 logger = logging.getLogger(__name__)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.http_client = httpx.AsyncClient(timeout=300.0, trust_env=False)
+    yield
+    await app.state.http_client.aclose()
+
+
 app = FastAPI(
     title="xf-maas-proxy",
     description="OpenAI API-compatible proxy for Xunfei MaaS and Anthropic",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Common Anthropic model IDs exposed when anthropic is configured
@@ -85,6 +96,8 @@ async def chat_completions(
     if authorization:
         headers["authorization"] = authorization
 
+    client = request.app.state.http_client
+
     # Route to Anthropic if configured and model looks like a Claude model
     if (
         settings.anthropic
@@ -92,14 +105,14 @@ async def chat_completions(
         and body.model.startswith("claude-")
     ):
         anthropic_body = adapt_anthropic_request(body)
-        result = await proxy_anthropic_chat_completion(request, anthropic_body, headers)
+        result = await proxy_anthropic_chat_completion(client, request, anthropic_body, headers)
         if isinstance(result, StreamingResponse):
             return result
         return JSONResponse(content=result)
 
     # Default: route to MaaS
     adapted_body = adapt_request(body)
-    result = await proxy_chat_completion(request, adapted_body, headers)
+    result = await proxy_chat_completion(client, request, adapted_body, headers)
 
     if isinstance(result, StreamingResponse):
         return result

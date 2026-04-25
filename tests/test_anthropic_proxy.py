@@ -100,26 +100,25 @@ class TestProxyAnthropicChatCompletion:
         )
 
         mock_client = _mock_async_client(post_return=mock_response)
-        with patch("httpx.AsyncClient", return_value=mock_client):
-            with patch(
-                "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
-            ):
-                body = {
-                    "model": "claude-3-5-sonnet-20241022",
-                    "messages": [{"role": "user", "content": "Hi"}],
-                    "max_tokens": 1024,
-                }
-                headers = {"authorization": "Bearer test-key"}
-                result = await proxy_anthropic_chat_completion(
-                    mock_request, body, headers
-                )
+        with patch(
+            "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+        ):
+            body = {
+                "model": "claude-3-5-sonnet-20241022",
+                "messages": [{"role": "user", "content": "Hi"}],
+                "max_tokens": 1024,
+            }
+            headers = {"authorization": "Bearer test-key"}
+            result = await proxy_anthropic_chat_completion(
+                mock_client, mock_request, body, headers
+            )
 
-                assert result["id"] == "msg_01X"
-                assert result["object"] == "chat.completion"
-                assert result["choices"][0]["message"]["content"] == "Hello from Claude"
-                assert result["choices"][0]["finish_reason"] == "stop"
-                assert result["usage"]["prompt_tokens"] == 10
-                assert result["usage"]["completion_tokens"] == 5
+            assert result["id"] == "msg_01X"
+            assert result["object"] == "chat.completion"
+            assert result["choices"][0]["message"]["content"] == "Hello from Claude"
+            assert result["choices"][0]["finish_reason"] == "stop"
+            assert result["usage"]["prompt_tokens"] == 10
+            assert result["usage"]["completion_tokens"] == 5
 
     @pytest.mark.asyncio
     async def test_streaming_success(self, mock_request):
@@ -146,24 +145,23 @@ class TestProxyAnthropicChatCompletion:
         mock_response.headers = {"content-type": "text/event-stream"}
 
         mock_client = _mock_async_client(post_return=mock_response)
-        with patch("httpx.AsyncClient", return_value=mock_client):
-            with patch(
-                "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
-            ):
-                body = {
-                    "model": "claude-3-5-sonnet-20241022",
-                    "messages": [{"role": "user", "content": "Hi"}],
-                    "stream": True,
-                    "max_tokens": 1024,
-                }
-                headers = {"authorization": "Bearer test-key"}
-                result = await proxy_anthropic_chat_completion(
-                    mock_request, body, headers
-                )
+        with patch(
+            "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+        ):
+            body = {
+                "model": "claude-3-5-sonnet-20241022",
+                "messages": [{"role": "user", "content": "Hi"}],
+                "stream": True,
+                "max_tokens": 1024,
+            }
+            headers = {"authorization": "Bearer test-key"}
+            result = await proxy_anthropic_chat_completion(
+                mock_client, mock_request, body, headers
+            )
 
-                from starlette.responses import StreamingResponse
+            from starlette.responses import StreamingResponse
 
-                assert isinstance(result, StreamingResponse)
+            assert isinstance(result, StreamingResponse)
 
     @pytest.mark.asyncio
     async def test_error_response(self, mock_request):
@@ -176,25 +174,24 @@ class TestProxyAnthropicChatCompletion:
         )
 
         mock_client = _mock_async_client(post_return=mock_response)
-        with patch("httpx.AsyncClient", return_value=mock_client):
-            with patch(
-                "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
-            ):
-                body = {
-                    "model": "claude-3-5-sonnet-20241022",
-                    "messages": [{"role": "user", "content": "Hi"}],
-                    "max_tokens": 1024,
-                }
-                headers = {"authorization": "Bearer bad-key"}
+        with patch(
+            "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+        ):
+            body = {
+                "model": "claude-3-5-sonnet-20241022",
+                "messages": [{"role": "user", "content": "Hi"}],
+                "max_tokens": 1024,
+            }
+            headers = {"authorization": "Bearer bad-key"}
 
-                from fastapi import HTTPException
+            from fastapi import HTTPException
 
-                with pytest.raises(HTTPException) as exc_info:
-                    await proxy_anthropic_chat_completion(mock_request, body, headers)
+            with pytest.raises(HTTPException) as exc_info:
+                await proxy_anthropic_chat_completion(mock_client, mock_request, body, headers)
 
-                assert exc_info.value.status_code == 401
-                detail = json.loads(exc_info.value.detail)
-                assert detail["error"]["message"] == "Invalid API key"
+            assert exc_info.value.status_code == 401
+            detail = json.loads(exc_info.value.detail)
+            assert detail["error"]["message"] == "Invalid API key"
 
     @pytest.mark.asyncio
     async def test_timeout_error(self, mock_request):
@@ -202,22 +199,21 @@ class TestProxyAnthropicChatCompletion:
         from fastapi import HTTPException
 
         mock_client = _mock_async_client(post_side_effect=httpx.TimeoutException("timeout"))
-        with patch("httpx.AsyncClient", return_value=mock_client):
-            with patch(
-                "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
-            ):
-                body = {
-                    "model": "claude-3-5-sonnet-20241022",
-                    "messages": [{"role": "user", "content": "Hi"}],
-                    "max_tokens": 1024,
-                }
-                headers = {"authorization": "Bearer test-key"}
-                with pytest.raises(HTTPException) as exc_info:
-                    await proxy_anthropic_chat_completion(mock_request, body, headers)
+        with patch(
+            "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+        ):
+            body = {
+                "model": "claude-3-5-sonnet-20241022",
+                "messages": [{"role": "user", "content": "Hi"}],
+                "max_tokens": 1024,
+            }
+            headers = {"authorization": "Bearer test-key"}
+            with pytest.raises(HTTPException) as exc_info:
+                await proxy_anthropic_chat_completion(mock_client, mock_request, body, headers)
 
-                assert exc_info.value.status_code == 504
-                detail = json.loads(exc_info.value.detail)
-                assert detail["error"]["type"] == "timeout"
+            assert exc_info.value.status_code == 504
+            detail = json.loads(exc_info.value.detail)
+            assert detail["error"]["type"] == "timeout"
 
     @pytest.mark.asyncio
     async def test_connect_error(self, mock_request):
@@ -225,22 +221,21 @@ class TestProxyAnthropicChatCompletion:
         from fastapi import HTTPException
 
         mock_client = _mock_async_client(post_side_effect=httpx.ConnectError("connection failed"))
-        with patch("httpx.AsyncClient", return_value=mock_client):
-            with patch(
-                "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
-            ):
-                body = {
-                    "model": "claude-3-5-sonnet-20241022",
-                    "messages": [{"role": "user", "content": "Hi"}],
-                    "max_tokens": 1024,
-                }
-                headers = {"authorization": "Bearer test-key"}
-                with pytest.raises(HTTPException) as exc_info:
-                    await proxy_anthropic_chat_completion(mock_request, body, headers)
+        with patch(
+            "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+        ):
+            body = {
+                "model": "claude-3-5-sonnet-20241022",
+                "messages": [{"role": "user", "content": "Hi"}],
+                "max_tokens": 1024,
+            }
+            headers = {"authorization": "Bearer test-key"}
+            with pytest.raises(HTTPException) as exc_info:
+                await proxy_anthropic_chat_completion(mock_client, mock_request, body, headers)
 
-                assert exc_info.value.status_code == 502
-                detail = json.loads(exc_info.value.detail)
-                assert detail["error"]["type"] == "connection_error"
+            assert exc_info.value.status_code == 502
+            detail = json.loads(exc_info.value.detail)
+            assert detail["error"]["type"] == "connection_error"
 
     @pytest.mark.asyncio
     async def test_uses_correct_headers(self, mock_request):
@@ -259,20 +254,19 @@ class TestProxyAnthropicChatCompletion:
         )
 
         mock_client = _mock_async_client(post_return=mock_response)
-        with patch("httpx.AsyncClient", return_value=mock_client):
-            with patch(
-                "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
-            ):
-                body = {
-                    "model": "claude-3-5-sonnet-20241022",
-                    "messages": [{"role": "user", "content": "Hi"}],
-                    "max_tokens": 1024,
-                }
-                headers = {"authorization": "Bearer sk-ant-test"}
-                await proxy_anthropic_chat_completion(mock_request, body, headers)
+        with patch(
+            "app.config.settings.anthropic.api_base", "https://api.anthropic.com/v1"
+        ):
+            body = {
+                "model": "claude-3-5-sonnet-20241022",
+                "messages": [{"role": "user", "content": "Hi"}],
+                "max_tokens": 1024,
+            }
+            headers = {"authorization": "Bearer sk-ant-test"}
+            await proxy_anthropic_chat_completion(mock_client, mock_request, body, headers)
 
-                call_kwargs = mock_client.post.call_args.kwargs
-                assert call_kwargs["headers"]["x-api-key"] == "sk-ant-test"
-                assert call_kwargs["headers"]["anthropic-version"] == "2023-06-01"
-                assert call_kwargs["headers"]["Content-Type"] == "application/json"
-                assert call_kwargs["url"] == "https://api.anthropic.com/v1/messages"
+            call_kwargs = mock_client.post.call_args.kwargs
+            assert call_kwargs["headers"]["x-api-key"] == "sk-ant-test"
+            assert call_kwargs["headers"]["anthropic-version"] == "2023-06-01"
+            assert call_kwargs["headers"]["Content-Type"] == "application/json"
+            assert call_kwargs["url"] == "https://api.anthropic.com/v1/messages"

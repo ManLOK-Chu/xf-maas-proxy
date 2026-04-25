@@ -272,11 +272,9 @@ class TestStreamAnthropicResponse:
         mock_response = MagicMock()
         mock_response.aiter_lines = _aiter
 
-        mock_client = AsyncMock()
-
         chunks = []
         async for chunk in _stream_anthropic_response(
-            mock_response, mock_client, "claude-3-5-sonnet"
+            mock_response, "claude-3-5-sonnet"
         ):
             chunks.append(chunk)
 
@@ -296,8 +294,6 @@ class TestStreamAnthropicResponse:
 
         # Third chunk should be [DONE]
         assert chunks[2].strip() == "data: [DONE]"
-
-        mock_client.aclose.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_stream_no_content(self):
@@ -319,11 +315,10 @@ class TestStreamAnthropicResponse:
 
         mock_response = MagicMock()
         mock_response.aiter_lines = _aiter
-        mock_client = AsyncMock()
 
         chunks = []
         async for chunk in _stream_anthropic_response(
-            mock_response, mock_client, "claude-3"
+            mock_response, "claude-3"
         ):
             chunks.append(chunk)
 
@@ -335,4 +330,3 @@ class TestStreamAnthropicResponse:
 
         # Then DONE
         assert len(chunks) == 2
-        mock_client.aclose.assert_awaited_once()

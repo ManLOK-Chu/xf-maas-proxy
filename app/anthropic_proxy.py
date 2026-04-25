@@ -52,6 +52,7 @@ def _convert_anthropic_error(response: httpx.Response) -> HTTPException:
 
 
 async def proxy_anthropic_chat_completion(
+    client: httpx.AsyncClient,
     request: Request,
     body: Dict[str, Any],
     headers: Dict[str, str],
@@ -70,7 +71,6 @@ async def proxy_anthropic_chat_completion(
     }
 
     if is_stream:
-        client = httpx.AsyncClient(timeout=300.0)
         try:
             response = await client.post(
                 url=f"{settings.anthropic.api_base}/messages",
@@ -78,27 +78,24 @@ async def proxy_anthropic_chat_completion(
                 headers=forward_headers,
             )
         except httpx.HTTPError as exc:
-            await client.aclose()
             raise convert_http_exception(exc)
 
         if response.status_code >= 400:
-            await client.aclose()
             raise _convert_anthropic_error(response)
 
         return make_sse_streaming_response(
-            _stream_anthropic_response(response, client, model)
+            _stream_anthropic_response(response, model)
         )
 
     # Non-streaming
-    async with httpx.AsyncClient(timeout=300.0) as client:
-        try:
-            response = await client.post(
-                url=f"{settings.anthropic.api_base}/messages",
-                json=body,
-                headers=forward_headers,
-            )
-        except httpx.HTTPError as exc:
-            raise convert_http_exception(exc)
+    try:
+        response = await client.post(
+            url=f"{settings.anthropic.api_base}/messages",
+            json=body,
+            headers=forward_headers,
+        )
+    except httpx.HTTPError as exc:
+        raise convert_http_exception(exc)
 
     if response.status_code >= 400:
         raise _convert_anthropic_error(response)

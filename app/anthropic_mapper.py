@@ -177,13 +177,10 @@ def _build_stream_chunk(
 
 async def _stream_anthropic_response(
     response: httpx.Response,
-    client: httpx.AsyncClient,
     model: str,
 ):
-    """Async generator that yields SSE-formatted chunks from Anthropic stream.
+    """Async generator that yields SSE-formatted chunks from Anthropic stream."""
 
-    The client is closed when the generator completes or errors.
-    """
     message_id = ""
     created = int(time.time())
     role_sent = False
@@ -192,76 +189,73 @@ async def _stream_anthropic_response(
     usage_output = 0
     current_event = ""
 
-    try:
-        async for line in response.aiter_lines():
-            if not line.strip():
+    async for line in response.aiter_lines():
+        if not line.strip():
+            continue
+
+        if line.startswith("event: "):
+            current_event = line[7:]
+            continue
+
+        if line.startswith("data: "):
+            try:
+                data = json.loads(line[6:])
+            except json.JSONDecodeError:
+                logger.warning("Failed to decode JSON from SSE line, skipping")
                 continue
 
-            if line.startswith("event: "):
-                current_event = line[7:]
-                continue
+            if current_event == "message_start":
+                msg = data.get("message", {})
+                message_id = msg.get("id", "")
+                usage = msg.get("usage", {})
+                usage_input = usage.get("input_tokens", 0)
 
-            if line.startswith("data: "):
-                try:
-                    data = json.loads(line[6:])
-                except json.JSONDecodeError:
-                    logger.warning("Failed to decode JSON from SSE line, skipping")
-                    continue
+            elif current_event == "content_block_delta":
+                delta = data.get("delta", {})
+                text = delta.get("text", "")
+                if text or not role_sent:
+                    chunk = _build_stream_chunk(
+                        message_id,
+                        created,
+                        model,
+                        text,
+                        role_sent,
+                        finish_reason,
+                    )
+                    role_sent = True
+                    yield adapt_stream_chunk(chunk)
 
-                if current_event == "message_start":
-                    msg = data.get("message", {})
-                    message_id = msg.get("id", "")
-                    usage = msg.get("usage", {})
-                    usage_input = usage.get("input_tokens", 0)
+            elif current_event == "message_delta":
+                delta = data.get("delta", {})
+                finish_reason = _map_stop_reason(delta.get("stop_reason"))
+                usage = data.get("usage", {})
+                usage_output = usage.get("output_tokens", 0)
 
-                elif current_event == "content_block_delta":
-                    delta = data.get("delta", {})
-                    text = delta.get("text", "")
-                    if text or not role_sent:
-                        chunk = _build_stream_chunk(
-                            message_id,
-                            created,
-                            model,
-                            text,
-                            role_sent,
-                            finish_reason,
-                        )
-                        role_sent = True
-                        yield adapt_stream_chunk(chunk)
+    # Yield final chunk with finish_reason (and optionally usage)
+    if message_id:
+        final_delta = {}
+        if not role_sent:
+            final_delta["role"] = "assistant"
+            role_sent = True
 
-                elif current_event == "message_delta":
-                    delta = data.get("delta", {})
-                    finish_reason = _map_stop_reason(delta.get("stop_reason"))
-                    usage = data.get("usage", {})
-                    usage_output = usage.get("output_tokens", 0)
+        final_chunk = {
+            "id": message_id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": final_delta,
+                    "finish_reason": finish_reason,
+                }
+            ],
+            "usage": {
+                "prompt_tokens": usage_input,
+                "completion_tokens": usage_output,
+                "total_tokens": usage_input + usage_output,
+            },
+        }
+        yield adapt_stream_chunk(final_chunk)
 
-        # Yield final chunk with finish_reason (and optionally usage)
-        if message_id:
-            final_delta = {}
-            if not role_sent:
-                final_delta["role"] = "assistant"
-                role_sent = True
-
-            final_chunk = {
-                "id": message_id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": final_delta,
-                        "finish_reason": finish_reason,
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": usage_input,
-                    "completion_tokens": usage_output,
-                    "total_tokens": usage_input + usage_output,
-                },
-            }
-            yield adapt_stream_chunk(final_chunk)
-
-        yield adapt_stream_chunk(None)  # [DONE]
-    finally:
-        await client.aclose()
+    yield adapt_stream_chunk(None)  # [DONE]

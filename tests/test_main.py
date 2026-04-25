@@ -6,14 +6,12 @@ from unittest.mock import patch, AsyncMock
 from app.main import app
 
 
-client = TestClient(app)
-
-
 class TestHealthEndpoint:
     def test_health_check(self):
-        response = client.get("/health")
-        assert response.status_code == 200
-        assert response.json() == {"status": "ok"}
+        with TestClient(app) as client:
+            response = client.get("/health")
+            assert response.status_code == 200
+            assert response.json() == {"status": "ok"}
 
 
 class TestListModels:
@@ -23,13 +21,14 @@ class TestListModels:
             {"gpt-4o": "xopglm5", "gpt-3.5-turbo": "xopglm5"},
         ):
             with patch("app.config.settings.anthropic", None):
-                response = client.get("/v1/models")
-                assert response.status_code == 200
-                data = response.json()
-                assert data["object"] == "list"
-                assert len(data["data"]) == 2
-                assert data["data"][0]["id"] == "gpt-4o"
-                assert data["data"][0]["object"] == "model"
+                with TestClient(app) as client:
+                    response = client.get("/v1/models")
+                    assert response.status_code == 200
+                    data = response.json()
+                    assert data["object"] == "list"
+                    assert len(data["data"]) == 2
+                    assert data["data"][0]["id"] == "gpt-4o"
+                    assert data["data"][0]["object"] == "model"
 
     def test_list_models_with_anthropic(self):
         from app.config import AnthropicConfig
@@ -37,17 +36,18 @@ class TestListModels:
         anthropic_cfg = AnthropicConfig(api_base="https://api.anthropic.com/v1")
         with patch("app.config.settings.models", {"gpt-4o": "xopglm5"}):
             with patch("app.config.settings.anthropic", anthropic_cfg):
-                response = client.get("/v1/models")
-                assert response.status_code == 200
-                data = response.json()
-                # Should include MaaS models + Anthropic models
-                maas_models = [m for m in data["data"] if m["owned_by"] == "xf-maas"]
-                anthropic_models = [
-                    m for m in data["data"] if m["owned_by"] == "anthropic"
-                ]
-                assert len(maas_models) == 1
-                assert len(anthropic_models) > 0
-                assert anthropic_models[0]["id"].startswith("claude-")
+                with TestClient(app) as client:
+                    response = client.get("/v1/models")
+                    assert response.status_code == 200
+                    data = response.json()
+                    # Should include MaaS models + Anthropic models
+                    maas_models = [m for m in data["data"] if m["owned_by"] == "xf-maas"]
+                    anthropic_models = [
+                        m for m in data["data"] if m["owned_by"] == "anthropic"
+                    ]
+                    assert len(maas_models) == 1
+                    assert len(anthropic_models) > 0
+                    assert anthropic_models[0]["id"].startswith("claude-")
 
 
 class TestChatCompletions:
@@ -72,17 +72,18 @@ class TestChatCompletions:
             new_callable=AsyncMock,
             return_value=mock_proxy_response,
         ):
-            response = client.post(
-                "/v1/chat/completions",
-                json={
-                    "model": "gpt-4o",
-                    "messages": [{"role": "user", "content": "Hello"}],
-                },
-                headers={"Authorization": "Bearer test-key"},
-            )
-            assert response.status_code == 200
-            data = response.json()
-            assert data["choices"][0]["message"]["content"] == "Hello!"
+            with TestClient(app) as client:
+                response = client.post(
+                    "/v1/chat/completions",
+                    json={
+                        "model": "gpt-4o",
+                        "messages": [{"role": "user", "content": "Hello"}],
+                    },
+                    headers={"Authorization": "Bearer test-key"},
+                )
+                assert response.status_code == 200
+                data = response.json()
+                assert data["choices"][0]["message"]["content"] == "Hello!"
 
     def test_chat_without_auth_header(self):
         mock_proxy_response = {
@@ -104,22 +105,24 @@ class TestChatCompletions:
             new_callable=AsyncMock,
             return_value=mock_proxy_response,
         ):
-            response = client.post(
-                "/v1/chat/completions",
-                json={
-                    "model": "gpt-4o",
-                    "messages": [{"role": "user", "content": "Hello"}],
-                },
-            )
-            assert response.status_code == 200
+            with TestClient(app) as client:
+                response = client.post(
+                    "/v1/chat/completions",
+                    json={
+                        "model": "gpt-4o",
+                        "messages": [{"role": "user", "content": "Hello"}],
+                    },
+                )
+                assert response.status_code == 200
 
     def test_invalid_request_body(self):
-        response = client.post(
-            "/v1/chat/completions",
-            json={"model": "gpt-4o"},  # missing messages
-            headers={"Authorization": "Bearer test-key"},
-        )
-        assert response.status_code == 422
+        with TestClient(app) as client:
+            response = client.post(
+                "/v1/chat/completions",
+                json={"model": "gpt-4o"},  # missing messages
+                headers={"Authorization": "Bearer test-key"},
+            )
+            assert response.status_code == 422
 
     def test_anthropic_routing(self):
         """When model starts with 'claude-', the request should be routed to Anthropic."""
@@ -143,17 +146,18 @@ class TestChatCompletions:
             new_callable=AsyncMock,
             return_value=mock_proxy_response,
         ):
-            response = client.post(
-                "/v1/chat/completions",
-                json={
-                    "model": "claude-3-5-sonnet-20241022",
-                    "messages": [{"role": "user", "content": "Hello"}],
-                },
-                headers={"Authorization": "Bearer test-key"},
-            )
-            assert response.status_code == 200
-            data = response.json()
-            assert data["choices"][0]["message"]["content"] == "Hello from Claude!"
+            with TestClient(app) as client:
+                response = client.post(
+                    "/v1/chat/completions",
+                    json={
+                        "model": "claude-3-5-sonnet-20241022",
+                        "messages": [{"role": "user", "content": "Hello"}],
+                    },
+                    headers={"Authorization": "Bearer test-key"},
+                )
+                assert response.status_code == 200
+                data = response.json()
+                assert data["choices"][0]["message"]["content"] == "Hello from Claude!"
 
     def test_anthropic_routing_disabled_when_not_configured(self):
         """When anthropic is not configured, claude models should still route to MaaS."""
@@ -177,15 +181,16 @@ class TestChatCompletions:
                 new_callable=AsyncMock,
                 return_value=mock_proxy_response,
             ):
-                response = client.post(
-                    "/v1/chat/completions",
-                    json={
-                        "model": "claude-3-5-sonnet-20241022",
-                        "messages": [{"role": "user", "content": "Hello"}],
-                    },
-                    headers={"Authorization": "Bearer test-key"},
-                )
-                assert response.status_code == 200
+                with TestClient(app) as client:
+                    response = client.post(
+                        "/v1/chat/completions",
+                        json={
+                            "model": "claude-3-5-sonnet-20241022",
+                            "messages": [{"role": "user", "content": "Hello"}],
+                        },
+                        headers={"Authorization": "Bearer test-key"},
+                    )
+                    assert response.status_code == 200
 
     def test_streaming_chat(self):
         from starlette.responses import StreamingResponse
@@ -204,14 +209,15 @@ class TestChatCompletions:
             new_callable=AsyncMock,
             return_value=mock_response,
         ):
-            response = client.post(
-                "/v1/chat/completions",
-                json={
-                    "model": "gpt-4o",
-                    "messages": [{"role": "user", "content": "Hello"}],
-                    "stream": True,
-                },
-                headers={"Authorization": "Bearer test-key"},
-            )
-            assert response.status_code == 200
-            assert "text/event-stream" in response.headers.get("content-type", "")
+            with TestClient(app) as client:
+                response = client.post(
+                    "/v1/chat/completions",
+                    json={
+                        "model": "gpt-4o",
+                        "messages": [{"role": "user", "content": "Hello"}],
+                        "stream": True,
+                    },
+                    headers={"Authorization": "Bearer test-key"},
+                )
+                assert response.status_code == 200
+                assert "text/event-stream" in response.headers.get("content-type", "")
