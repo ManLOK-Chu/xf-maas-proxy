@@ -1,5 +1,4 @@
 import json
-import pytest
 from unittest.mock import patch
 
 from app.mapper import map_model_name, adapt_request, adapt_response, adapt_stream_chunk

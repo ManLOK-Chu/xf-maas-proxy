@@ -1,7 +1,6 @@
 import os
 import tempfile
-import pytest
-from app.config import Settings, load_config
+from app.config import load_config
 
 
 class TestLoadConfig:

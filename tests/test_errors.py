@@ -1,5 +1,4 @@
 import json
-import pytest
 from fastapi import HTTPException
 from httpx import Response
 

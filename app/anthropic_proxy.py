@@ -4,6 +4,7 @@ from typing import Any, Dict
 
 import httpx
 from fastapi import HTTPException, Request
+from starlette.responses import StreamingResponse
 
 from app.config import settings
 from app.anthropic_mapper import adapt_anthropic_response, _stream_anthropic_response
