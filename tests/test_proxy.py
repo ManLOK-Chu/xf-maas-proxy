@@ -35,12 +35,20 @@ class TestProxyChatCompletion:
                         "finish_reason": "stop",
                     }
                 ],
-                "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+                "usage": {
+                    "prompt_tokens": 5,
+                    "completion_tokens": 3,
+                    "total_tokens": 8,
+                },
             },
         )
 
-        with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response):
-            with patch("app.config.settings.maas.api_base", "https://test.example.com/v2"):
+        with patch(
+            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
+        ):
+            with patch(
+                "app.config.settings.maas.api_base", "https://test.example.com/v2"
+            ):
                 body = {
                     "model": "xopglm5",
                     "messages": [{"role": "user", "content": "Hi"}],
@@ -67,8 +75,12 @@ class TestProxyChatCompletion:
         mock_response.aiter_lines = mock_aiter_lines
         mock_response.headers = {"content-type": "text/event-stream"}
 
-        with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response):
-            with patch("app.config.settings.maas.api_base", "https://test.example.com/v2"):
+        with patch(
+            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
+        ):
+            with patch(
+                "app.config.settings.maas.api_base", "https://test.example.com/v2"
+            ):
                 body = {
                     "model": "xopglm5",
                     "messages": [{"role": "user", "content": "Hi"}],
@@ -79,6 +91,7 @@ class TestProxyChatCompletion:
 
                 # Should return a StreamingResponse
                 from starlette.responses import StreamingResponse
+
                 assert isinstance(result, StreamingResponse)
 
     @pytest.mark.asyncio
@@ -88,12 +101,20 @@ class TestProxyChatCompletion:
             json={"error": "invalid_api_key"},
         )
 
-        with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response):
-            with patch("app.config.settings.maas.api_base", "https://test.example.com/v2"):
-                body = {"model": "xopglm5", "messages": [{"role": "user", "content": "Hi"}]}
+        with patch(
+            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response
+        ):
+            with patch(
+                "app.config.settings.maas.api_base", "https://test.example.com/v2"
+            ):
+                body = {
+                    "model": "xopglm5",
+                    "messages": [{"role": "user", "content": "Hi"}],
+                }
                 headers = {"authorization": "Bearer test-key"}
 
                 from fastapi import HTTPException
+
                 with pytest.raises(HTTPException) as exc_info:
                     await proxy_chat_completion(mock_request, body, headers)
 

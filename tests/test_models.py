@@ -19,7 +19,9 @@ class TestChatMessage:
         msg = ChatMessage(
             role="assistant",
             content=None,
-            tool_calls=[{"id": "call_1", "function": {"name": "get_weather", "arguments": "{}"}}],
+            tool_calls=[
+                {"id": "call_1", "function": {"name": "get_weather", "arguments": "{}"}}
+            ],
         )
         assert msg.role == "assistant"
         assert msg.content is None

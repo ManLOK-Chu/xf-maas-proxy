@@ -44,14 +44,32 @@ async def proxy_chat_completion(
             )
         except httpx.TimeoutException:
             await client.aclose()
-            raise HTTPException(status_code=504, detail=json.dumps({
-                "error": {"message": "Gateway timeout", "type": "timeout", "code": "504"}
-            }))
+            raise HTTPException(
+                status_code=504,
+                detail=json.dumps(
+                    {
+                        "error": {
+                            "message": "Gateway timeout",
+                            "type": "timeout",
+                            "code": "504",
+                        }
+                    }
+                ),
+            )
         except httpx.ConnectError:
             await client.aclose()
-            raise HTTPException(status_code=502, detail=json.dumps({
-                "error": {"message": "Bad gateway", "type": "connection_error", "code": "502"}
-            }))
+            raise HTTPException(
+                status_code=502,
+                detail=json.dumps(
+                    {
+                        "error": {
+                            "message": "Bad gateway",
+                            "type": "connection_error",
+                            "code": "502",
+                        }
+                    }
+                ),
+            )
 
         if response.status_code >= 400:
             await client.aclose()
@@ -76,13 +94,31 @@ async def proxy_chat_completion(
                 headers=forward_headers,
             )
         except httpx.TimeoutException:
-            raise HTTPException(status_code=504, detail=json.dumps({
-                "error": {"message": "Gateway timeout", "type": "timeout", "code": "504"}
-            }))
+            raise HTTPException(
+                status_code=504,
+                detail=json.dumps(
+                    {
+                        "error": {
+                            "message": "Gateway timeout",
+                            "type": "timeout",
+                            "code": "504",
+                        }
+                    }
+                ),
+            )
         except httpx.ConnectError:
-            raise HTTPException(status_code=502, detail=json.dumps({
-                "error": {"message": "Bad gateway", "type": "connection_error", "code": "502"}
-            }))
+            raise HTTPException(
+                status_code=502,
+                detail=json.dumps(
+                    {
+                        "error": {
+                            "message": "Bad gateway",
+                            "type": "connection_error",
+                            "code": "502",
+                        }
+                    }
+                ),
+            )
 
     if response.status_code >= 400:
         raise convert_maas_error(response)
@@ -115,7 +151,9 @@ async def _stream_response(response: httpx.Response, client: httpx.AsyncClient):
 
             try:
                 chunk = json.loads(line)
-                logger.debug("maas chunk in : %s", json.dumps(chunk, ensure_ascii=False))
+                logger.debug(
+                    "maas chunk in : %s", json.dumps(chunk, ensure_ascii=False)
+                )
 
                 # Normalize MaaS chunk to standard OpenAI SSE format:
                 # 1. Backfill content from reasoning_content if empty

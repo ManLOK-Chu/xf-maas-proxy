@@ -1,7 +1,13 @@
 maas:
-  api_base: "https://maas-api.cn-huabei-1.xf-yun.com/v2"
+  #api_base: "https://maas-api.cn-huabei-1.xf-yun.com/v2"
+  api_base: "https://maas-coding-api.cn-huabei-1.xf-yun.com/v2"
   default_model: "xopglm5"
   lora_id: "0"
+
+anthropic:
+  api_base: "https://api.anthropic.com/v1"
+  # api_key is optional; when empty the proxy uses the Authorization header
+  api_key: ""
 
 models:
   glm-5: "xopglm5"

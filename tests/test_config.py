@@ -41,5 +41,8 @@ server:
     def test_default_config_path(self):
         # Should load from default "config.yaml" in current directory
         settings = load_config("config.yaml")
-        assert settings.maas.api_base == "https://maas-api.cn-huabei-1.xf-yun.com/v2"
+        assert (
+            settings.maas.api_base
+            == "https://maas-coding-api.cn-huabei-1.xf-yun.com/v2"
+        )
         assert "glm-5" in settings.models

@@ -8,7 +8,9 @@ from app.models import ChatCompletionRequest, ChatMessage
 
 class TestMapModelName:
     def test_mapped_name(self):
-        with patch("app.mapper.MODEL_MAP", {"gpt-4o": "xopglm5", "gpt-3.5-turbo": "xopglm5"}):
+        with patch(
+            "app.mapper.MODEL_MAP", {"gpt-4o": "xopglm5", "gpt-3.5-turbo": "xopglm5"}
+        ):
             assert map_model_name("gpt-4o") == "xopglm5"
 
     def test_unmapped_name_passthrough(self):

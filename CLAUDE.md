@@ -23,15 +23,17 @@ The project uses `uv` for package management. Dependencies are in `requirements.
 
 ## Architecture
 
-This is a FastAPI proxy service that translates OpenAI API-compatible requests to the Xunfei MaaS platform. It exposes `/v1/chat/completions` and `/v1/models`, forwarding requests to the MaaS backend after adapting model names and stripping unsupported fields.
+This is a FastAPI proxy service that translates OpenAI API-compatible requests to multiple backends: **Xunfei MaaS** and **Anthropic**. It exposes `/v1/chat/completions` and `/v1/models`, routing requests based on the `model` field and adapting request/response formats for each backend.
 
 **Request flow:**
 
-1. `app/main.py` — FastAPI routes parse the incoming request via Pydantic models
-2. `app/mapper.py` — Adapts the request: maps model names (via `config.yaml`) and passes through extra fields including `stream_options`
-3. `app/proxy.py` — Forwards the adapted request to MaaS via `httpx.AsyncClient`
-4. `app/proxy.py` / `app/mapper.py` — Adapts the response back to OpenAI-compatible format
-5. `app/errors.py` — Converts MaaS HTTP error responses into OpenAI-style error objects
+1. `app/main.py` — FastAPI routes parse the incoming request via Pydantic models. Routing decision: if `anthropic` is configured in `config.yaml` and the request `model` starts with `claude-`, the request goes to the Anthropic path; otherwise it goes to MaaS.
+2. **MaaS path:** `app/mapper.py` — Adapts the request: maps model names (via `config.yaml`) and passes through extra fields including `stream_options`
+3. **MaaS path:** `app/proxy.py` — Forwards the adapted request to MaaS via `httpx.AsyncClient`
+4. **Anthropic path:** `app/anthropic_mapper.py` — Adapts OpenAI request to Anthropic Messages API format (extracts `system` messages, converts `stop` → `stop_sequences`, strips unsupported fields)
+5. **Anthropic path:** `app/anthropic_proxy.py` — Forwards to Anthropic `/v1/messages`, converts `Authorization: Bearer` → `x-api-key` header
+6. Response adaptation — Each path converts the backend response back to OpenAI-compatible format
+7. `app/errors.py` — Converts backend HTTP error responses into OpenAI-style error objects
 
 **Key design details:**
 
@@ -42,6 +44,11 @@ This is a FastAPI proxy service that translates OpenAI API-compatible requests t
 - **All Pydantic models use `extra="allow"`** so that MaaS-specific fields (e.g., `search_disable`) pass through without needing explicit schema definitions.
 - **Model mapping** is defined in `config.yaml` under the `models:` key. Unmapped model names pass through as-is, allowing direct use of MaaS model IDs.
 - **`lora_id`** from config is forwarded as a request header when it is set to a non-zero value.
+- **Anthropic routing is model-name based.** Requests with a `model` starting with `claude-` are routed to Anthropic when `config.yaml` has an `anthropic.api_base` set. The Anthropic path lives in `app/anthropic_mapper.py` and `app/anthropic_proxy.py`; the MaaS path (`app/mapper.py`, `app/proxy.py`) is unchanged.
+- **Anthropic `system` messages are extracted.** Anthropic requires `system` as a top-level parameter, not as a message in the `messages` array. `adapt_anthropic_request()` collects all `role: system` messages, joins them, and places them in the top-level `system` field.
+- **Anthropic `stop` conversion.** OpenAI accepts `stop: string | string[]`; Anthropic requires `stop_sequences: string[]`. The mapper normalizes this.
+- **Anthropic auth header conversion.** The proxy extracts the Bearer token from the incoming `Authorization` header and forwards it as `x-api-key`. It also adds `anthropic-version: 2023-06-01`.
+- **Anthropic streaming SSE format is different.** Anthropic uses `event: content_block_delta` with `data: {...}` lines, unlike OpenAI/MaaS which use only `data:` lines. The stream parser in `anthropic_mapper.py:_stream_anthropic_response()` tracks the current event type across lines.
 
 **Known platform quirks (MaaS backend):**
 
@@ -54,6 +61,7 @@ This is a FastAPI proxy service that translates OpenAI API-compatible requests t
 **Testing conventions:**
 
 - Tests use `pytest` + `pytest-asyncio` for async tests.
-- Proxy tests mock `httpx.AsyncClient.post` and patch `app.config.settings.maas.api_base` to avoid real network calls.
-- Route tests (`test_main.py`) mock `app.main.proxy_chat_completion` with `AsyncMock` to isolate endpoint behavior from proxy logic.
+- Proxy tests mock `httpx.AsyncClient.post` and patch `app.config.settings.maas.api_base` (or `settings.anthropic.api_base`) to avoid real network calls.
+- Route tests (`test_main.py`) mock `app.main.proxy_chat_completion` or `app.main.proxy_anthropic_chat_completion` with `AsyncMock` to isolate endpoint behavior from proxy logic.
+- When testing routes that depend on routing logic (e.g. `model.startswith("claude-")`), patch `app.config.settings.anthropic` to `None` to force the MaaS path, or set it to an `AnthropicConfig` instance to force the Anthropic path.
 - Config tests create temporary YAML files rather than patching the singleton.

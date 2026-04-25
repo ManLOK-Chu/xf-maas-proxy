@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 
 import yaml
 from pydantic import BaseModel
@@ -11,6 +11,11 @@ class MaasConfig(BaseModel):
     lora_id: str = "0"
 
 
+class AnthropicConfig(BaseModel):
+    api_base: str = ""
+    api_key: str = ""
+
+
 class ServerConfig(BaseModel):
     host: str = "0.0.0.0"
     port: int = 8000
@@ -19,6 +24,7 @@ class ServerConfig(BaseModel):
 
 class Settings(BaseModel):
     maas: MaasConfig
+    anthropic: Optional[AnthropicConfig] = None
     models: Dict[str, str]
     server: ServerConfig = ServerConfig()
 
