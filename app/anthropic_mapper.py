@@ -39,8 +39,19 @@ def adapt_anthropic_request(body: ChatCompletionRequest) -> Dict[str, Any]:
         if role == "system":
             if isinstance(content, str):
                 system_parts.append(content)
+            elif content is None:
+                logger.warning("Skipping system message with None content")
+            elif isinstance(content, list):
+                text_parts = []
+                for part in content:
+                    if isinstance(part, dict) and part.get("type") == "text":
+                        text_parts.append(part.get("text", ""))
+                if text_parts:
+                    system_parts.append("\n".join(text_parts))
+                else:
+                    logger.warning("Skipping system message with unsupported list content")
             else:
-                logger.warning("Skipping non-string system message content")
+                system_parts.append(str(content))
         elif role == "tool":
             tool_call_id = msg.get("tool_call_id", "")
             if not tool_call_id:
@@ -54,6 +65,8 @@ def adapt_anthropic_request(body: ChatCompletionRequest) -> Dict[str, Any]:
             _flush_tool_results()
             if role in ("user", "assistant"):
                 anthropic_messages.append({"role": role, "content": content})
+            else:
+                logger.warning(f"Unknown message role '{role}', skipping")
 
     _flush_tool_results()
 
@@ -192,6 +205,7 @@ async def _stream_anthropic_response(
                 try:
                     data = json.loads(line[6:])
                 except json.JSONDecodeError:
+                    logger.warning("Failed to decode JSON from SSE line, skipping")
                     continue
 
                 if current_event == "message_start":

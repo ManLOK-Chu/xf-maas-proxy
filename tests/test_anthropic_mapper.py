@@ -160,6 +160,27 @@ class TestAdaptAnthropicRequest:
         ]
         assert "tool message missing tool_call_id" in caplog.text
 
+    def test_non_string_tool_content(self, caplog):
+        from app.models import ChatMessage
+
+        body = ChatCompletionRequest(
+            model="claude-3-5-sonnet-20241022",
+            messages=[
+                ChatMessage(role="user", content="Hi"),
+                ChatMessage.model_construct(role="tool", tool_call_id="1", content=42),
+                ChatMessage.model_construct(role="tool", tool_call_id="2", content=None),
+            ],
+        )
+        with caplog.at_level("WARNING"):
+            result = adapt_anthropic_request(body)
+
+        assert len(result["messages"]) == 2
+        assert result["messages"][1]["role"] == "user"
+        assert result["messages"][1]["content"] == [
+            {"type": "tool_result", "tool_use_id": "1", "content": "42"},
+            {"type": "tool_result", "tool_use_id": "2", "content": ""},
+        ]
+
 
 class TestMapStopReason:
     def test_end_turn(self):
