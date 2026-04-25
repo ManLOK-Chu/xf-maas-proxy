@@ -104,7 +104,7 @@ class TestAdaptAnthropicRequest:
 
         assert result["max_tokens"] == 4096
 
-    def test_skips_tool_role_messages(self):
+    def test_converts_tool_role_messages(self):
         body = ChatCompletionRequest(
             model="claude-3-5-sonnet-20241022",
             messages=[
@@ -115,9 +115,50 @@ class TestAdaptAnthropicRequest:
         )
         result = adapt_anthropic_request(body)
 
-        assert len(result["messages"]) == 2
+        assert len(result["messages"]) == 3
         assert result["messages"][0]["role"] == "user"
         assert result["messages"][1]["role"] == "assistant"
+        assert result["messages"][2]["role"] == "user"
+        assert result["messages"][2]["content"] == [
+            {"type": "tool_result", "tool_use_id": "1", "content": "result"}
+        ]
+
+    def test_groups_multiple_tool_messages(self):
+        body = ChatCompletionRequest(
+            model="claude-3-5-sonnet-20241022",
+            messages=[
+                {"role": "user", "content": "Q"},
+                {"role": "tool", "tool_call_id": "call_1", "content": "R1"},
+                {"role": "tool", "tool_call_id": "call_2", "content": "R2"},
+            ],
+        )
+        result = adapt_anthropic_request(body)
+
+        assert len(result["messages"]) == 2
+        assert result["messages"][0] == {"role": "user", "content": "Q"}
+        assert result["messages"][1]["role"] == "user"
+        assert result["messages"][1]["content"] == [
+            {"type": "tool_result", "tool_use_id": "call_1", "content": "R1"},
+            {"type": "tool_result", "tool_use_id": "call_2", "content": "R2"},
+        ]
+
+    def test_tool_message_without_tool_call_id_warns(self, caplog):
+        body = ChatCompletionRequest(
+            model="claude-3-5-sonnet-20241022",
+            messages=[
+                {"role": "user", "content": "Hi"},
+                {"role": "tool", "content": "result"},
+            ],
+        )
+        with caplog.at_level("WARNING"):
+            result = adapt_anthropic_request(body)
+
+        assert len(result["messages"]) == 2
+        assert result["messages"][1]["role"] == "user"
+        assert result["messages"][1]["content"] == [
+            {"type": "tool_result", "tool_use_id": "", "content": "result"}
+        ]
+        assert "tool message missing tool_call_id" in caplog.text
 
 
 class TestMapStopReason:

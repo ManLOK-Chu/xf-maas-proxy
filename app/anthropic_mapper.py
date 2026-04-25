@@ -1,4 +1,5 @@
 import json
+import logging
 import time
 from typing import Any, Dict, Optional
 
@@ -6,6 +7,8 @@ import httpx
 
 from app.mapper import adapt_stream_chunk
 from app.models import ChatCompletionRequest
+
+logger = logging.getLogger(__name__)
 
 
 def adapt_anthropic_request(body: ChatCompletionRequest) -> Dict[str, Any]:
@@ -20,6 +23,15 @@ def adapt_anthropic_request(body: ChatCompletionRequest) -> Dict[str, Any]:
     messages = data.pop("messages", [])
     system_parts = []
     anthropic_messages = []
+    pending_tool_results = []
+
+    def _flush_tool_results():
+        nonlocal pending_tool_results
+        if pending_tool_results:
+            anthropic_messages.append(
+                {"role": "user", "content": pending_tool_results}
+            )
+            pending_tool_results = []
 
     for msg in messages:
         role = msg.get("role")
@@ -27,13 +39,23 @@ def adapt_anthropic_request(body: ChatCompletionRequest) -> Dict[str, Any]:
         if role == "system":
             if isinstance(content, str):
                 system_parts.append(content)
-            # Vision / array content in system messages is not supported by
-            # Anthropic; skip silently.
+            else:
+                logger.warning("Skipping non-string system message content")
+        elif role == "tool":
+            tool_call_id = msg.get("tool_call_id", "")
+            if not tool_call_id:
+                logger.warning("tool message missing tool_call_id; using empty string")
+            if not isinstance(content, str):
+                content = str(content) if content is not None else ""
+            pending_tool_results.append(
+                {"type": "tool_result", "tool_use_id": tool_call_id, "content": content}
+            )
         else:
-            # Anthropic only supports "user" and "assistant" roles.
-            # Filter out "tool" role messages for now.
+            _flush_tool_results()
             if role in ("user", "assistant"):
                 anthropic_messages.append({"role": role, "content": content})
+
+    _flush_tool_results()
 
     if system_parts:
         data["system"] = "\n".join(system_parts)
