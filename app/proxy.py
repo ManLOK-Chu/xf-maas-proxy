@@ -88,7 +88,7 @@ async def _stream_response(response: httpx.Response):
         try:
             chunk = json.loads(line)
             logger.debug(
-                "maas chunk in : %s", json.dumps(chunk, ensure_ascii=False)
+                "maas chunk received (has %d choices)", len(chunk.get("choices", []))
             )
 
             # Normalize MaaS chunk to standard OpenAI SSE format:
@@ -116,7 +116,7 @@ async def _stream_response(response: httpx.Response):
                 del chunk["usage"]
 
             sse_line = adapt_stream_chunk(chunk)
-            logger.debug("sse chunk out: %s", sse_line.strip())
+            logger.debug("sse chunk sent (length=%d)", len(sse_line))
             yield sse_line
         except json.JSONDecodeError:
             continue

@@ -83,7 +83,7 @@ def adapt_anthropic_request(body: ChatCompletionRequest) -> Dict[str, Any]:
             if role in ("user", "assistant"):
                 anthropic_messages.append({"role": role, "content": content})
             else:
-                logger.warning(f"Unknown message role '{role}', skipping")
+                logger.warning("Unknown message role '%s', skipping", role)
 
     _flush_tool_results()
 
